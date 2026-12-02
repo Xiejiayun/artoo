@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openSidebar } from "./navigation.js";
 
-test("leaving the selected project closes its content without selecting another project", async ({ page }) => {
+test("leaving the selected project with the mouse keeps its content active", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/channels");
   const projects = page.getByRole("navigation", { name: "Primary", exact: true });
@@ -10,13 +10,12 @@ test("leaving the selected project closes its content without selecting another 
   await expect(project).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Conversations in artoo", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "ARTOO home", exact: true }).hover();
+  await expect(page).toHaveURL(/\/channels$/);
+  await expect(project).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Conversations in artoo", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page).toHaveURL(/\/overview$/);
-  await expect(projects.locator('[aria-pressed="true"]')).toHaveCount(0);
-  await expect(page.getByText("Select a project", { exact: true })).toBeVisible();
-  await expect(page.getByText("Conversations in artoo", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Project views", exact: true })).toHaveCount(0);
-  // Keyboard activation keeps the workspace available without moving the mouse
-  // across a selected row on the way to its content.
+  await expect(page.getByRole("heading", { name: "Mission control", exact: true })).toBeVisible();
   await project.focus();
   await project.press("Enter");
   await expect(page).toHaveURL(/\/board$/);

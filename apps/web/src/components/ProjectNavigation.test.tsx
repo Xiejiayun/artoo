@@ -34,7 +34,7 @@ function ProjectNavigation() {
 }
 
 describe("Project creation navigation", () => {
-  it("clears the selected project and task and closes project content when the mouse leaves", async () => {
+  it("keeps the selected project and task open when the mouse leaves the active project row", async () => {
     const user = userEvent.setup();
     const snapshot = bootstrapFixture();
     snapshot.projects.push({ id: "proj_other", name: "Other project", default_workspace: null });
@@ -48,13 +48,13 @@ describe("Project creation navigation", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByLabelText("Current task")).toHaveTextContent("task_previous");
     await user.unhover(project);
+    expect(screen.getByLabelText("Route")).toHaveTextContent(/^\/channels$/);
+    expect(screen.getByLabelText("Current project")).toHaveTextContent("proj_other");
+    expect(screen.getByLabelText("Current task")).toHaveTextContent("task_previous");
+    expect(project).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Project content")).toBeVisible();
+    await user.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.getByLabelText("Route")).toHaveTextContent(/^\/overview$/);
-    expect(screen.getByLabelText("Current project")).toHaveTextContent("none");
-    expect(screen.getByLabelText("Current task")).toHaveTextContent("none");
-    expect(screen.getByRole("button", { name: "artoo" })).toHaveAttribute("aria-pressed", "false");
-    expect(project).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByText("Project content")).not.toBeInTheDocument();
-    expect(await screen.findByText("Select a project", { exact: true })).toBeVisible();
     project.focus();
     await user.keyboard("{Enter}");
     expect(project).toHaveAttribute("aria-pressed", "true");

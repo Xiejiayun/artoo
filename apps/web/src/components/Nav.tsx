@@ -117,11 +117,6 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                   aria-describedby={`project-workspace-${item.id}`}
                   aria-pressed={item.id === projectId}
                   onClick={() => selectProject(item.id)}
-                  onPointerLeave={(event) => {
-                    if (event.pointerType !== "mouse" || item.id !== projectId) return;
-                    setSelectedProjectId(null);
-                    if (PROJECT_PATHS.has(pathname)) navigate("/overview");
-                  }}
                 >
                   <Hash size={15} aria-hidden="true" />
                   <span className="os-project-identity">
