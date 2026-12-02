@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { parseSmokeArguments } from "./package-smoke.mjs";
+import { parseSmokeArguments, validatePackageMetadata } from "./package-smoke.mjs";
 import {
   fetchPinnedRelease,
   metadataUrl,
@@ -33,9 +33,37 @@ const args = [
   evidence,
 ];
 
-test("published verification fixes rc.9 and rejects package overrides, unpinned sources and unsupported hosts", () => {
+test("Windows qualification validates the current package platform contract without accepting extra tuples or install scripts", () => {
+  const metadata = {
+    name: releaseName,
+    version: releaseVersion,
+    type: "module",
+    bin: { artood: "bin/artood.mjs" },
+    engines: { node: ">=24.0.0" },
+    os: ["win32", "linux", "darwin"],
+    cpu: ["x64", "arm64"],
+    publishConfig: { access: "public", registry: "https://registry.npmjs.org/" },
+    artoo: {
+      format: "artoo.npm-daemon.v1",
+      runtimeManifestSha256: `sha256:${"a".repeat(64)}`,
+      platforms: ["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"],
+    },
+  };
+  const options = { name: releaseName, version: releaseVersion };
+  validatePackageMetadata(metadata, options);
+  for (const change of [
+    { os: ["win32"] },
+    { cpu: ["x64"] },
+    { scripts: { postinstall: "unexpected" } },
+    { artoo: { ...metadata.artoo, platforms: [...metadata.artoo.platforms, "win32-arm64"] } },
+    { artoo: { ...metadata.artoo, platforms: ["win32-x64"] } },
+  ])
+    assert.throws(() => validatePackageMetadata({ ...metadata, ...change }, options));
+});
+
+test("published verification fixes rc.10 and rejects package overrides, unpinned sources and unsupported hosts", () => {
   assert.equal(releaseName, "@jiayunxie/artood");
-  assert.equal(releaseVersion, "0.1.0-rc.9");
+  assert.equal(releaseVersion, "0.1.0-rc.10");
   assert.equal(parseRegistryArguments(args).sourceCommit, source);
   for (const extra of [
     ["--version", "latest"],

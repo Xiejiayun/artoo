@@ -1,6 +1,7 @@
-import { agents } from "@artoo/db";
+import { agents, taskEnqueueSources } from "@artoo/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildTestServer, type TestServer } from "./test-support.js";
+import { loadSchedulerRollout } from "./config/scheduler-rollout.js";
 
 describe("independent non-author review, bounded auto-repair, and owner escalation (PR 13 / E2E-07)", () => {
   let server: TestServer;
@@ -149,7 +150,13 @@ describe("independent non-author review, bounded auto-repair, and owner escalati
     expect(accepted.json().requirement.stage).toBe("ready_to_ship");
   });
 
-  it("caps auto-repair attempts at max_auto_repairs and escalates exhaustion into the owner Inbox", async () => {
+  it.each([false, true])("caps auto-repair attempts and escalates exhaustion (unified enqueue=%s)", async (enabled) => {
+    server.ctx.schedulerRollout = loadSchedulerRollout({
+      ARTOO_SCHEDULER_ROLLOUT: JSON.stringify({
+        version: 1,
+        workspaces: { org_default: { flags: { unified_enqueue: enabled } } },
+      }),
+    });
     await server.app.inject({
       method: "PUT",
       url: "/api/v1/projects/proj_artoo/authorization",
@@ -190,6 +197,13 @@ describe("independent non-author review, bounded auto-repair, and owner escalati
     });
     expect(r2.statusCode).toBe(201);
     expect(r2.json().repair_attempt.attempt_number).toBe(2);
+    expect(r2.json().repair_task.created_by_type).toBe("system");
+    const repairSources = (await server.db.db.select().from(taskEnqueueSources)).filter(
+      (source) => source.kind === "requirement-repair",
+    );
+    expect(repairSources).toHaveLength(enabled ? 2 : 0);
+    for (const source of repairSources)
+      expect(source).toMatchObject({ sourceKey: reqId, actorUserId: server.ctx.actorUserId });
 
     // Attempt 3 exceeds max_auto_repairs (2) -> 409 AUTO_REPAIR_BUDGET_EXHAUSTED + escalates to Inbox!
     const r3 = await server.app.inject({

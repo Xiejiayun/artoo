@@ -16,6 +16,7 @@ import { AppError } from "../errors.js";
 import { buildEvent } from "../events.js";
 import { mapTask } from "../mappers.js";
 import { escalateToIdea } from "./idea-service.js";
+import { enqueueTask } from "./task-enqueue-service.js";
 
 export async function recordIndependentRequirementReview(
   ctx: ServerContext,
@@ -222,9 +223,10 @@ export async function triggerBoundedAutoRepair(
     const taskId = ctx.idGen.generate(ID_PREFIXES.task);
     const roomId = ctx.idGen.generate(ID_PREFIXES.room);
 
-    const [taskRow] = await tx
-      .insert(tasks)
-      .values({
+    const { task: taskRow } = await enqueueTask(
+      ctx,
+      tx,
+      {
         id: taskId,
         organizationId: ctx.organizationId,
         projectId: reqCheck.projectId,
@@ -242,8 +244,14 @@ export async function triggerBoundedAutoRepair(
         createdById: "goal_runner",
         createdAt: now,
         updatedAt: now,
-      })
-      .returning();
+      },
+      {
+        kind: "requirement-repair",
+        key: requirementId,
+        targetKey: String(attemptNumber),
+        eventId: String(attemptNumber),
+      },
+    );
 
     await tx.insert(rooms).values({
       id: roomId,

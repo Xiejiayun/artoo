@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SUPPORTED_PLATFORMS } from "./platforms.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const platforms = ["win32-x64"];
@@ -89,19 +90,19 @@ function npmEntrypoint(env) {
   throw Error("npm was not found on the runner PATH");
 }
 
-function validateMetadata(metadata, options) {
+export function validatePackageMetadata(metadata, options) {
   assert.equal(metadata.name, options.name);
   assert.equal(metadata.version, options.version);
   assert.notEqual(metadata.private, true);
   assert.equal(metadata.type, "module");
   assert.deepEqual(metadata.bin, { artood: "bin/artood.mjs" });
   assert.deepEqual(metadata.engines, { node: ">=24.0.0" });
-  assert.deepEqual(metadata.os, ["win32"]);
-  assert.deepEqual(metadata.cpu, ["x64"]);
+  assert.deepEqual(metadata.os, ["win32", "linux", "darwin"]);
+  assert.deepEqual(metadata.cpu, ["x64", "arm64"]);
   assert.deepEqual(metadata.publishConfig, { access: "public", registry: "https://registry.npmjs.org/" });
   assert.equal(metadata.artoo?.format, "artoo.npm-daemon.v1");
   assert.match(metadata.artoo?.runtimeManifestSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
-  assert.deepEqual(metadata.artoo.platforms, platforms);
+  assert.deepEqual(metadata.artoo.platforms, SUPPORTED_PLATFORMS);
   // A normal npm install is safe here because this checked candidate contains no
   // lifecycle scripts or external dependency resolution. Do not mask OS errors.
   for (const key of [
@@ -308,7 +309,7 @@ export async function packageSmoke(options) {
       assert.ok(!member.split("/").some((part) => part === "." || part === ".."));
     }
     const metadata = JSON.parse(run("package-metadata", "tar", ["-xOzf", tarName, "package/package.json"], tarOptions));
-    validateMetadata(metadata, options);
+    validatePackageMetadata(metadata, options);
     save("candidate-metadata.json", metadata);
 
     const npmCli = npmEntrypoint(env);

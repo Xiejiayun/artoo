@@ -1,4 +1,4 @@
-// Post-publication verification only. Fixed public rc.9 package, no publication
+// Post-publication verification only. Fixed public rc.10 package, no publication
 // credential, alternate registry, local corporate-network workaround or model.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { packageSmoke } from "./package-smoke.mjs";
 
 export const releaseName = "@jiayunxie/artood",
-  releaseVersion = "0.1.0-rc.9";
+  releaseVersion = "0.1.0-rc.10";
 export const registry = "https://registry.npmjs.org/";
 export const metadataUrl = `${registry}@jiayunxie%2fartood/${releaseVersion}`;
 export const tarballUrl = `${registry}@jiayunxie/artood/-/artood-${releaseVersion}.tgz`;

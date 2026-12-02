@@ -31,6 +31,8 @@ export interface TaskEnqueueProvenance {
     | "plan"
     | "independent-review"
     | "research-revision"
+    | "idea"
+    | "requirement-repair"
     | "external-manual"
     | "external-issue";
   key: string;
@@ -50,6 +52,7 @@ function intent(values: TaskValues, delegation?: TaskDelegationRequestV1) {
   return {
     // Omit entirely for legacy requests: adding even null would change old replay digests.
     ...(delegation ? { delegation } : {}),
+    ...(values.requirementId ? { requirementId: values.requirementId } : {}),
     projectId: values.projectId,
     parentTaskId: values.parentTaskId ?? null,
     executionPolicyTaskId: values.executionPolicyTaskId ?? null,

@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("upgrades pending/cancelled history atomically and preserves exact terminal consumption through backup", async () => {
   const before = await loadMigrationStatements("0070_task_delegations.sql"),
