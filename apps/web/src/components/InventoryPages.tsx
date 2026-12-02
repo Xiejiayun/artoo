@@ -173,6 +173,19 @@ function cliInstallLabel(status: CliDiscoveryEntryV1["install_status"]): string 
   }
 }
 
+function runtimeTierLabel(tier?: CliDiscoveryEntryV1["runtime_tier"]): string | null {
+  switch (tier) {
+    case "tier1_readonly":
+      return "Tier 1 · 只读分析/评审";
+    case "tier2_workspace_rw":
+      return "Tier 2 · 工作区读写";
+    case "tier3_protected_executor":
+      return "Tier 3 · 受保护执行器";
+    default:
+      return null;
+  }
+}
+
 function cliExecutionLabel(status: CliDiscoveryEntryV1["execution_status"]): string {
   switch (status) {
     case "existing_runtime":
@@ -310,9 +323,11 @@ function CliDiscoveryPanel({
                 <strong>{entry.display_name}</strong>
                 <span>
                   {cliInstallLabel(entry.install_status)} · {entry.version || "版本未报告"} · {entry.reason}
+                  {entry.reason_code === "auth_required" ? "（请在本机终端执行登录认证后点击「重新验证」）" : ""}
                 </span>
               </div>
               <div className="action-row">
+                {runtimeTierLabel(entry.runtime_tier) && <Badge>{runtimeTierLabel(entry.runtime_tier)}</Badge>}
                 <Badge tone={invTone(entry.execution_status)}>{cliExecutionLabel(entry.execution_status)}</Badge>
                 {isAdmin && entry.can_verify && isSingleTurnTextRuntime(entry.id) && (
                   <Button

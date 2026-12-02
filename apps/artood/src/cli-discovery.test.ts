@@ -37,7 +37,7 @@ function makeFakeNodeScriptCli(dir: string, commandName: string, versionOutput: 
     return cmdPath;
   }
   const shPath = join(dir, commandName);
-  writeFileSync(shPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 });
   return shPath;
 }
 
@@ -158,12 +158,31 @@ describe("cli-discovery", () => {
   it("separates non-Windows platforms, disabled single-turn runtimes, verification status, and version fingerprint replacement", () => {
     const binDir = createTempDir("artoo-cli-state-");
     const copilotPath = join(binDir, "copilot");
-    writeFileSync(copilotPath, "copilot-v1", "utf8");
+    writeFileSync(copilotPath, "copilot-v1", { encoding: "utf8", mode: 0o755 });
 
     let currentVersion = "1.0.109";
     const probeMock = vi.fn(() => ({ confirmed: true, version: currentVersion }));
 
-    // Non-Windows x64 stays platform_unsupported even if supportedSingleTurnRuntimes lists copilot.
+    // Unsupported platform tuples (such as win32-arm64) stay platform_unsupported even if supportedSingleTurnRuntimes lists copilot.
+    const armWinSampler = createCliDiscoverySampler({
+      env: { PATH: "" },
+      platform: "win32",
+      arch: "arm64",
+      binaryOverrides: { copilot: copilotPath },
+      supportedSingleTurnRuntimes: new Set(["copilot"]),
+      enabledSingleTurnRuntimes: new Set(["copilot"]),
+      probeVersion: probeMock,
+    });
+    expect(armWinSampler.snapshot().entries.find((e) => e.id === "copilot")).toMatchObject({
+      install_status: "installed",
+      execution_status: "unavailable",
+      reason_code: "platform_unsupported",
+      runtime_tier: "tier1_readonly",
+      can_verify: false,
+      can_dispatch: false,
+    });
+
+    // Qualified POSIX platform (darwin-arm64 / linux-x64) advertises Tier 1 verification readiness.
     const macSampler = createCliDiscoverySampler({
       env: { PATH: "" },
       platform: "darwin",
@@ -175,9 +194,10 @@ describe("cli-discovery", () => {
     });
     expect(macSampler.snapshot().entries.find((e) => e.id === "copilot")).toMatchObject({
       install_status: "installed",
-      execution_status: "unavailable",
-      reason_code: "platform_unsupported",
-      can_verify: false,
+      execution_status: "installed_unverified",
+      reason_code: "verification_required",
+      runtime_tier: "tier1_readonly",
+      can_verify: true,
       can_dispatch: false,
     });
 

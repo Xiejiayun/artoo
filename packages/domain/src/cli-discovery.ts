@@ -66,10 +66,20 @@ function assertSafeDisplayText(value: string, field: string, ctx: z.RefinementCt
   }
 }
 
+export const RuntimeTierSchema = z.enum(["tier1_readonly", "tier2_workspace_rw", "tier3_protected_executor"]);
+export const RUNTIME_TIERS = RuntimeTierSchema.options;
+export type RuntimeTier = z.infer<typeof RuntimeTierSchema>;
+
+export function runtimeTierForCliId(id: DiscoverableCliId): RuntimeTier {
+  if (id === "codex" || id === "claude-code") return "tier2_workspace_rw";
+  return "tier1_readonly";
+}
+
 export const CliDiscoveryEntryV1Schema = z
   .object({
     id: DiscoverableCliIdSchema,
     display_name: z.string().min(1).max(128),
+    runtime_tier: RuntimeTierSchema.optional(),
     install_status: CliDiscoveryInstallStatusSchema,
     execution_status: CliDiscoveryExecutionStatusSchema,
     version: z.string().min(1).max(128).nullable(),
