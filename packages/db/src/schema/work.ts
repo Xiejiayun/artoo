@@ -32,6 +32,7 @@ export const tasks = pgTable(
     goalId: text("goal_id").references((): AnyPgColumn => goals.id),
     sourcePlanId: text("source_plan_id"),
     sourcePlanSpecRef: text("source_plan_spec_ref"),
+    requirementId: text("requirement_id"),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     status: text("status").notNull(),

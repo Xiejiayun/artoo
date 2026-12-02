@@ -36,6 +36,7 @@ export * from "./schema/identity.js";
 
 export * from "./schema/work.js";
 export * from "./schema/project-governance.js";
+export * from "./schema/ideas.js";
 export * from "./schema/task-agent-review.js";
 
 export * from "./schema/execution.js";
