@@ -21,6 +21,7 @@ import {
   createSchedulerExecutionRequest,
   listSchedulerExecutionRequests,
 } from "./services/scheduler-execution-request-service.js";
+import { dispatchParallelProjectWave } from "./services/multi-machine-scheduler-service.js";
 
 const reconcileInput = z.object({ repair: z.boolean() }).strict();
 const pinImportInput = z.object({ apply: z.boolean() }).strict();
@@ -28,6 +29,17 @@ const cancelIntentInput = z.object({ version: z.literal(1) }).strict();
 const cancelExecutionRequestInput = z.object({ version: z.literal(2) }).strict();
 
 export function registerSchedulerModelRoutes(app: FastifyInstance, ctx: ServerContext) {
+  app.post("/api/v1/projects/:id/scheduler/dispatch-wave", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { max_dispatches?: unknown };
+    const maxDispatches =
+      typeof body.max_dispatches === "number" && Number.isInteger(body.max_dispatches) && body.max_dispatches > 0
+        ? body.max_dispatches
+        : undefined;
+    return dispatchParallelProjectWave(c, id, { maxDispatches });
+  });
   app.get("/api/v1/tasks/:id/scheduler-execution-requests", async (request) => {
     const c = requestContext(ctx, request);
     return {
