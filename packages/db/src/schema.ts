@@ -42,6 +42,7 @@ export * from "./schema/run-epoch.js";
 export * from "./schema/requirement-verification.js";
 export * from "./schema/requirement-review.js";
 export * from "./schema/delivery.js";
+export * from "./schema/deployment-gate.js";
 export * from "./schema/task-agent-review.js";
 
 export * from "./schema/execution.js";
