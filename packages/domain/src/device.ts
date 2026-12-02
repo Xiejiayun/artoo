@@ -25,6 +25,22 @@ export const DevicePlatformSchema = z.enum(["windows", "macos", "linux", "androi
 export const DEVICE_PLATFORMS = DevicePlatformSchema.options;
 export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
 
+export const NodeHostPlatformSchema = z.enum(["windows", "linux", "macos"]);
+export const NODE_HOST_PLATFORMS = NodeHostPlatformSchema.options;
+export type NodeHostPlatform = z.infer<typeof NodeHostPlatformSchema>;
+
+export const DaemonConnectConfigV1Schema = z
+  .object({
+    version: z.literal(1),
+    package_name: z.string().regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/),
+    package_version: z
+      .string()
+      .regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
+    supported_platforms: z.array(NodeHostPlatformSchema).min(1),
+  })
+  .strict();
+export type DaemonConnectConfigV1 = z.infer<typeof DaemonConnectConfigV1Schema>;
+
 export const DeviceTrustSchema = z.enum(["active", "revoked"]);
 export const DEVICE_TRUSTS = DeviceTrustSchema.options;
 export type DeviceTrust = z.infer<typeof DeviceTrustSchema>;

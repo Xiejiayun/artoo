@@ -176,6 +176,8 @@ export function SettingsPage(): React.ReactNode {
                 }}
               >
                 <option value="windows">Windows</option>
+                <option value="linux">Linux</option>
+                <option value="macos">macOS</option>
               </Select>
               <Button variant="primary" loading={pairing.isPending} onClick={() => pairing.mutate()}>
                 Generate pairing code

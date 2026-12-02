@@ -20,7 +20,7 @@ import { parseArguments, prepareEnvironment, runCli, safeError } from "./cli.mjs
 import { parseBuildArguments } from "./build.mjs";
 import { readRelease, verifyPackage } from "./verify.mjs";
 
-const supportedTuples = ["win32-x64"];
+const supportedTuples = ["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"];
 const sha = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 // Test the real wrapper dispatch with controlled runtime code. Changing the
@@ -237,17 +237,7 @@ test("ordinary CLI reaches its controlled runtime on all five supported tuples w
 });
 
 test("ordinary CLI rejects unsupported tuples before release files, configuration or imports", async () => {
-  for (const tuple of [
-    "darwin-x64",
-    "darwin-arm64",
-    "linux-x64",
-    "linux-arm64",
-    "win32-arm64",
-    "win32-ia32",
-    "linux-ia32",
-    "freebsd-x64",
-    "darwin-ppc64",
-  ])
+  for (const tuple of ["linux-arm64", "win32-arm64", "win32-ia32", "linux-ia32", "freebsd-x64", "darwin-ppc64"])
     await withTuple(tuple, async () => {
       const fixture = controlledPackage({ omitManifest: true });
       await assert.rejects(

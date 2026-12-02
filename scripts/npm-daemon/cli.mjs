@@ -164,7 +164,7 @@ export async function runCli({
     output(
       `${metadata.name} ${metadata.version} — Artoo agent daemon\n\n` +
         "Usage: artood [start] [--windows-supervised]\n       artood --help\n       artood --version\n\n" +
-        "Requires Node.js 24 or later on Windows x64.\n" +
+        "Requires Node.js 24 or later on Windows x64, Linux x64, or macOS (arm64/x64).\n" +
         "Windows arm64 is not supported. No repository checkout or .NET installation is needed.\n" +
         "Connect this computer with the single-use command from Web → Machines → Connect Local Node:\n" +
         "  artood connect --server https://your-artoo-site --code XXXX-XXXX [--workspace /absolute/path]\n" +

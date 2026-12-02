@@ -1858,7 +1858,7 @@ test("controlled CLI catalog discovery preserves connection.dat v1 pairing and l
     writeFileSync(copilotPath, '@ECHO OFF\r\n"%dp0%\\copilot-entry.cjs" %*\r\n');
     writeFileSync(join(binDir, "cursor.cmd"), "@ECHO OFF\r\necho Cursor 1.0.0\r\n");
   } else {
-    writeFileSync(copilotPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${copilotScript}" "$@"\n`, {
+    writeFileSync(copilotPath, `#!/bin/sh\nexec "${process.execPath}" "${copilotScript}" "$@"\n`, {
       mode: 0o755,
     });
   }
@@ -1869,7 +1869,7 @@ test("controlled CLI catalog discovery preserves connection.dat v1 pairing and l
     fakeAgyPath = join(binDir, "agy.cmd");
     writeFileSync(fakeAgyPath, '@ECHO OFF\r\n"%dp0%\\fake-agy.cjs" %*\r\n');
   } else {
-    writeFileSync(fakeAgyPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${fakeAgyScript}" "$@"\n`, {
+    writeFileSync(fakeAgyPath, `#!/bin/sh\nexec "${process.execPath}" "${fakeAgyScript}" "$@"\n`, {
       mode: 0o755,
     });
   }

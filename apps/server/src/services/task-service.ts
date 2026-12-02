@@ -19,8 +19,10 @@ import {
   users,
 } from "@artoo/db";
 import {
+  DaemonConnectConfigV1Schema,
   ID_PREFIXES,
   MAX_MESSAGE_VISIBILITY_BATCH_LIMIT,
+  type DaemonConnectConfigV1,
   type MessageSyncCapabilitiesV1,
   deriveResourceLifecycle,
   type PreparedGoalEntryV1,
@@ -61,6 +63,7 @@ import {
 export interface BootstrapResponse {
   goal_entry?: PreparedGoalEntryV1;
   message_sync?: MessageSyncCapabilitiesV1;
+  daemon_connect?: DaemonConnectConfigV1;
   organization: { id: string; name: string };
   user: { id: string; email: string; display_name: string; role: string };
   projects: { id: string; name: string; default_workspace: string | null }[];
@@ -158,9 +161,18 @@ export async function bootstrap(
         .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
     return { ...mapAgent(row), lifecycle };
   });
+  const rawDaemonVersion = process.env.ARTOO_DAEMON_PACKAGE_VERSION?.trim() || "0.1.0-rc.9";
+  const rawDaemonName = process.env.ARTOO_DAEMON_PACKAGE_NAME?.trim() || "@jiayunxie/artood";
+  const parsedDaemonConnect = DaemonConnectConfigV1Schema.safeParse({
+    version: 1,
+    package_name: rawDaemonName,
+    package_version: rawDaemonVersion,
+    supported_platforms: ["windows", "linux", "macos"],
+  });
   return {
     ...(goalEntry ? { goal_entry: goalEntry } : {}),
     message_sync: { version: 1, visibility_batch_limit: MAX_MESSAGE_VISIBILITY_BATCH_LIMIT, reconciliation_version: 1 },
+    ...(parsedDaemonConnect.success ? { daemon_connect: parsedDaemonConnect.data } : {}),
     organization: { id: orgRow.id, name: orgRow.name },
     user: {
       id: userRow.id,

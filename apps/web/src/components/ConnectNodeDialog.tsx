@@ -10,21 +10,40 @@ import { Button, Modal, Select, useToast } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 import "./node-onboarding.css";
 
+export const DAEMON_CONNECT_PACKAGE = "@jiayunxie/artood";
 export const DAEMON_CONNECT_VERSION = "0.1.0-rc.9";
+const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const PACKAGE_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const PLATFORM_LABELS: Record<"windows" | "linux" | "macos", string> = {
+  windows: "Windows (x64)",
+  linux: "Linux (x64)",
+  macos: "macOS (arm64 / x64)",
+};
 
-export function daemonConnectCommand(origin: string, code: string, platform: DevicePlatform | "npm" = "npm"): string {
+export function daemonConnectCommand(
+  origin: string,
+  code: string,
+  platform: DevicePlatform | "npm" = "npm",
+  options?: { packageName?: string; version?: string },
+): string {
   const url = new URL(origin);
+  const pkgName = options?.packageName ?? DAEMON_CONNECT_PACKAGE;
+  const pkgVersion = options?.version ?? DAEMON_CONNECT_VERSION;
   if (
     (url.protocol !== "https:" &&
       !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) ||
     url.origin !== origin ||
     !/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(url.hostname) ||
-    !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)
+    !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) ||
+    !PACKAGE_NAME_RE.test(pkgName) ||
+    !PACKAGE_VERSION_RE.test(pkgVersion)
   ) {
     throw new Error("This connection command needs a trusted server address and a valid pairing code.");
   }
-  if (!["windows", "npm"].includes(platform)) throw new Error("Choose Windows for a local node.");
-  return `npx -y @jiayunxie/artood@${DAEMON_CONNECT_VERSION} connect --server ${origin} --code ${code}`;
+  if (!["windows", "linux", "macos", "npm"].includes(platform)) {
+    throw new Error("Choose Windows, Linux, or macOS for a local node.");
+  }
+  return `npx -y ${pkgName}@${pkgVersion} connect --server ${origin} --code ${code}`;
 }
 
 /** Codes stay in this dialog's memory. Progress belongs to this exact pairing. */
@@ -67,11 +86,16 @@ export function ConnectNodeDialog({
   const expired =
     !claimed && (progress.data?.pairing.status === "expired" || (Number.isFinite(expiresAt) && now >= expiresAt));
   const canEnroll = ["owner", "admin"].includes(bootstrap.data?.user.role ?? "");
+  const daemonConfig = bootstrap.data?.daemon_connect;
+  const supportedPlatforms = daemonConfig?.supported_platforms ?? (["windows", "linux", "macos"] as const);
   let command = "",
     commandError: Error | null = null;
   if (pairing.data && !claimed && !expired && !cancelled) {
     try {
-      command = daemonConnectCommand(window.location.origin, pairing.data.code, platform);
+      command = daemonConnectCommand(window.location.origin, pairing.data.code, platform, {
+        packageName: daemonConfig?.package_name,
+        version: daemonConfig?.package_version,
+      });
     } catch (error) {
       commandError = error instanceof Error ? error : new Error("Unable to prepare the connection command.");
     }
@@ -137,7 +161,11 @@ export function ConnectNodeDialog({
               disabled={pairing.isPending}
               onChange={(event) => setPlatform(event.target.value as DevicePlatform)}
             >
-              <option value="windows">Windows</option>
+              {supportedPlatforms.map((item) => (
+                <option key={item} value={item}>
+                  {PLATFORM_LABELS[item]}
+                </option>
+              ))}
             </Select>
             <p className="connect-node__hint">
               Requires Node.js 24+ and npm 11+. The command installs the official npm package, discovers your Codex and

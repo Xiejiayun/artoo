@@ -19,6 +19,7 @@ import type {
   Artifact,
   CliConnectionVerificationOutcomeV1,
   CliDiscoveryInventoryV1,
+  DaemonConnectConfigV1,
   SingleTurnTextRuntimeId,
   Memory,
   Message,
@@ -54,6 +55,7 @@ export interface ApplicationPublicationView {
 export interface BootstrapResponse {
   goal_entry?: PreparedGoalEntryV1;
   message_sync?: MessageSyncCapabilitiesV1;
+  daemon_connect?: DaemonConnectConfigV1;
   organization: { id: string; name: string };
   user: { id: string; email: string; display_name: string; role: string };
   projects: Array<{ id: string; name: string; default_workspace: string | null }>;
