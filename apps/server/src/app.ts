@@ -40,6 +40,7 @@ import { registerProductSourceSemanticTransferRoutes } from "./product-source-se
 import { registerProductSourceTransferRoutes } from "./product-source-transfer-routes.js";
 import { registerProjectRoutes } from "./project-routes.js";
 import { registerProjectGovernanceRoutes } from "./project-governance-routes.js";
+import { registerIdeaRoutes } from "./idea-routes.js";
 import { registerResourceRoutes } from "./resource-routes.js";
 import { registerSchedulerModelRoutes } from "./scheduler-model-routes.js";
 import { startSchedulerProjectionMonitor } from "./services/scheduler-projection-service.js";
@@ -241,6 +242,7 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
   );
   registerProjectRoutes(app, ctx);
   registerProjectGovernanceRoutes(app, ctx);
+  registerIdeaRoutes(app, ctx);
   registerTeamResourceRoutes(app, ctx);
   registerSchedulerModelRoutes(app, ctx);
   registerResourceRoutes(app, ctx, (computerId, deviceIds) => {

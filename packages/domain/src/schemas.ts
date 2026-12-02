@@ -151,6 +151,7 @@ export const TaskSchema = z.object({
   // Optional linkage keeps older clients/payloads compatible with goal-scoped views.
   goal_id: z.string().nullish(),
   source_plan_id: z.string().nullish(),
+  requirement_id: z.string().nullish(),
   room_id: z.string().nullish(),
   title: z.string(),
   description: z.string().default(""),

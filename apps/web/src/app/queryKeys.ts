@@ -10,6 +10,10 @@ export const queryKeys = {
   projectAuthorization: (id?: string) =>
     id ? (["project-authorization", id] as const) : (["project-authorization"] as const),
   projectDecisions: (id?: string) => (id ? (["project-decisions", id] as const) : (["project-decisions"] as const)),
+  projectIdeas: (id?: string | null) => (id ? (["project-ideas", id] as const) : (["project-ideas"] as const)),
+  ideaDetail: (id?: string | null) => (id ? (["idea-detail", id] as const) : (["idea-detail"] as const)),
+  projectRequirements: (id?: string | null) =>
+    id ? (["project-requirements", id] as const) : (["project-requirements"] as const),
   computerAdmission: (id: string) => ["computer-admission", id] as const,
   schedulingPolicy: (kind: string, id: string) => ["scheduling-policy", kind, id] as const,
   session: ["session"] as const,

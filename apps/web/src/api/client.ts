@@ -10,11 +10,18 @@ import {
   type Agent,
   type LogicalAgentConfigurationV1,
   type LogicalAgentConfigurationRecordV1,
+  type CreateProjectIdeaRequest,
+  type IdeaDisagreementV1,
+  type IdeaMessageV1,
+  type MaterializeIdeaRequest,
   type ProjectAuthorizationV1,
-  ProjectDecisionV1,
+  type ProjectDecisionV1,
+  type ProjectIdeaV1,
+  type ProjectRequirementV1,
   type ProjectSquadV1,
-  RecordProjectDecisionRequest,
-  UpdateProjectAuthorizationRequest,
+  type RecordProjectDecisionRequest,
+  type ResolveIdeaDisagreementRequest,
+  type UpdateProjectAuthorizationRequest,
   type ComputerAdmissionV1,
   TaskDelegationTreeV1Schema,
   type MessageReconciliationV1,
@@ -567,6 +574,69 @@ export class ApiClient {
     body: RecordProjectDecisionRequest,
   ): Promise<{ decision: ProjectDecisionV1; replayed: boolean }> {
     return this.request("POST", `/projects/${encodeURIComponent(projectId)}/decisions`, { body });
+  }
+  listProjectIdeas(projectId: string): Promise<{ ideas: ProjectIdeaV1[] }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/ideas`);
+  }
+  createProjectIdea(
+    projectId: string,
+    body: CreateProjectIdeaRequest,
+  ): Promise<{ idea: ProjectIdeaV1; disagreements: IdeaDisagreementV1[]; messages: IdeaMessageV1[] }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectId)}/ideas`, { body });
+  }
+  getIdeaDetail(ideaId: string): Promise<{
+    idea: ProjectIdeaV1;
+    disagreements: IdeaDisagreementV1[];
+    messages: IdeaMessageV1[];
+    requirements: ProjectRequirementV1[];
+  }> {
+    return this.request("GET", `/ideas/${encodeURIComponent(ideaId)}`);
+  }
+  postIdeaMessage(
+    ideaId: string,
+    body: { body: string; advance_round?: boolean },
+  ): Promise<{ idea: ProjectIdeaV1; message: IdeaMessageV1 | null; paused_at_max_rounds: boolean }> {
+    return this.request("POST", `/ideas/${encodeURIComponent(ideaId)}/messages`, { body });
+  }
+  pauseIdea(ideaId: string): Promise<{ idea: ProjectIdeaV1 }> {
+    return this.request("POST", `/ideas/${encodeURIComponent(ideaId)}/pause`);
+  }
+  convergeIdea(ideaId: string): Promise<{ idea: ProjectIdeaV1 }> {
+    return this.request("POST", `/ideas/${encodeURIComponent(ideaId)}/converge`);
+  }
+  resolveIdeaDisagreement(
+    ideaId: string,
+    disagreementId: string,
+    body: ResolveIdeaDisagreementRequest,
+  ): Promise<{ disagreement: IdeaDisagreementV1; idea: ProjectIdeaV1 }> {
+    return this.request(
+      "POST",
+      `/ideas/${encodeURIComponent(ideaId)}/disagreements/${encodeURIComponent(disagreementId)}/resolve`,
+      { body },
+    );
+  }
+  materializeIdea(
+    ideaId: string,
+    body: MaterializeIdeaRequest = { decider_kind: "user" },
+  ): Promise<{ idea: ProjectIdeaV1; requirements: ProjectRequirementV1[]; tasks: Task[]; replayed: boolean }> {
+    return this.request("POST", `/ideas/${encodeURIComponent(ideaId)}/materialize`, { body });
+  }
+  listProjectRequirements(projectId: string): Promise<{ requirements: ProjectRequirementV1[] }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/requirements`);
+  }
+  escalateTaskToIdea(
+    taskId: string,
+    reason: string,
+  ): Promise<{ idea: ProjectIdeaV1; disagreement: IdeaDisagreementV1 }> {
+    return this.request("POST", `/tasks/${encodeURIComponent(taskId)}/escalate-to-idea`, { body: { reason } });
+  }
+  escalateRequirementToIdea(
+    requirementId: string,
+    reason: string,
+  ): Promise<{ idea: ProjectIdeaV1; disagreement: IdeaDisagreementV1 }> {
+    return this.request("POST", `/requirements/${encodeURIComponent(requirementId)}/escalate-to-idea`, {
+      body: { reason },
+    });
   }
   async getComputerAdmission(computerId: string): Promise<{ admission: ComputerAdmissionV1 }> {
     const result = await this.request<{ admission: unknown }>(

@@ -73,6 +73,7 @@ export function mapTask(row: typeof tasks.$inferSelect): Task {
     parent_task_id: row.parentTaskId,
     goal_id: row.goalId,
     source_plan_id: row.sourcePlanId,
+    requirement_id: row.requirementId,
     room_id: row.roomId,
     title: row.title,
     description: row.description,

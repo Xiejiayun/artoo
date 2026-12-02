@@ -8,6 +8,7 @@ export const ARTOO_DOMAIN_PACKAGE = "@artoo/domain";
 
 export * from "./ids.js";
 export * from "./project-governance.js";
+export * from "./ideas.js";
 export * from "./agent-history.js";
 export * from "./run-activity.js";
 export * from "./clock.js";
