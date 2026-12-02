@@ -639,6 +639,35 @@ export class ApiClient {
   acceptRequirement(requirementId: string): Promise<{ requirement: RequirementWithVerificationV1 }> {
     return this.request("POST", `/requirements/${encodeURIComponent(requirementId)}/accept`);
   }
+  listLiveDeployments(projectId: string): Promise<{
+    deployments: Array<{
+      id: string;
+      target_environment: string;
+      deployed_commit_sha: string;
+      expected_release_id: string;
+      expected_artifact_digest: string;
+      status: "triggered" | "healthy_verified" | "version_mismatch" | "version_unproven" | "failed" | "rolled_back";
+      business_acceptance: {
+        outcome: "accepted" | "rejected";
+        accepted_by_user_id: string;
+        accepted_at: string;
+      } | null;
+      updated_at: string;
+    }>;
+  }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/live-deployments`);
+  }
+  submitLiveBusinessAcceptance(
+    projectId: string,
+    deploymentId: string,
+    body: { outcome: "accepted" | "rejected"; notes?: string; checklist: Array<{ item: string; passed: boolean }> },
+  ): Promise<{ deployment: unknown }> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/live-deployments/${encodeURIComponent(deploymentId)}/business-acceptance`,
+      { body },
+    );
+  }
   escalateTaskToIdea(
     taskId: string,
     reason: string,

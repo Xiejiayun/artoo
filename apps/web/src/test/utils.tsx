@@ -86,6 +86,7 @@ export function fakeApi(overrides: Partial<ApiClient>): ApiClient {
         },
       }),
       listProjectDecisions: async () => ({ decisions: [] }),
+      listLiveDeployments: async () => ({ deployments: [] }),
     },
     overrides,
   );

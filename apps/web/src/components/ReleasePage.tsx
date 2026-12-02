@@ -11,10 +11,11 @@ import { Badge, Button, EmptyState } from "../ui/index.js";
 import { LoadingView } from "./LoadingView.js";
 import { ActionError } from "./ActionError.js";
 import { ApplicationPublicationProgress } from "./GoalsPage.js";
+import { LiveDeploymentPanel } from "./LiveDeploymentPanel.js";
 
 /** A release is backed by executor evidence, never inferred from completed tasks. */
 export function ReleasePage(): React.ReactNode {
-  const { bootstrap } = useProject();
+  const { bootstrap, projectId } = useProject();
   const {
     goals,
     items,
@@ -42,6 +43,7 @@ export function ReleasePage(): React.ReactNode {
         </Link>
       </header>
       <ActionError error={bootstrap.error ?? goals.error ?? contextError} />
+      {projectId && <LiveDeploymentPanel projectId={projectId} />}
       {contextError && <Button onClick={retryContext}>Retry opening goal</Button>}
       {(contextLoading || (!goals.data && (bootstrap.isLoading || goals.isLoading))) && (
         <LoadingView label="Loading release goals…" shape="release" />
