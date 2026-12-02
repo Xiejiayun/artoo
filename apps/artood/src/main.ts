@@ -23,7 +23,7 @@ import { createAcpSingleTurnAdapter } from "./acp-single-turn-adapter.js";
 import { createArtifactUploader } from "./artifact-upload.js";
 import { createSingleTurnRuntimeController } from "./cli-verification.js";
 import { runtimeAvailable } from "./cli-resolver.js";
-import { createRegistryHeartbeat } from "./heartbeat.js";
+import { createRegistryHeartbeat, createSystemResourceSampler } from "./heartbeat.js";
 import { createNativeSkillSampler } from "./native-skills.js";
 import { createArtoodNode, type ArtoodNode, type ArtoodNodeOptions } from "./node-runner.js";
 import { claudeCodeRuntime, codexRuntime, type CodexSettings, type RuntimePresetOptions } from "./runtimes.js";
@@ -543,6 +543,7 @@ export function createNodeFromConfig(
     heartbeat: createRegistryHeartbeat({
       nodeId: config.nodeId,
       registry,
+      resources: createSystemResourceSampler({ workspaceRoots: config.allowedRoots }),
       nativeSkillsForRuntime: createNativeSkillSampler({ workspaceRoots: config.allowedRoots }),
       cliDiscovery: () => singleTurnRuntime.snapshot(),
       statusForRuntime: (runtime) =>

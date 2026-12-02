@@ -72,6 +72,7 @@ export async function buildNpmDaemon({ name, version, outputDirectory, repoRoot 
     ["local-config.mjs", "local-config.mjs"],
     ["managed.mjs", "managed.mjs"],
     ["onboarding.mjs", "onboarding.mjs"],
+    ["service.mjs", "service.mjs"],
     ["team-config.mjs", "team-config.mjs"],
   ])
     copyFileSync(join(sourceDirectory, source), join(outputDirectory, "bin", target));

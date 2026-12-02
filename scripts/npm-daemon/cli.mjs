@@ -13,6 +13,11 @@ export function parseArguments(args) {
   if (!args.length || (args.length === 1 && args[0] === "start")) return "start";
   if (args[0] === "connect") return "connect";
   if (args[0] === "configure") return "configure";
+  if (args[0] === "service" && args.length === 2 && ["install", "uninstall", "status"].includes(args[1]))
+    return "service";
+  if (args.length === 1 && args[0] === "doctor") return "doctor";
+  if (args[0] === "init-private-dirs" && args.every((arg, index) => index === 0 || arg === "--confirm"))
+    return "init-private-dirs";
   if (args.length === 1 && ["status", "stop", "--serve"].includes(args[0])) return args[0];
   if (args.length === 2 && args[0] === "start" && args[1] === "--foreground") return "foreground";
   if (
@@ -172,7 +177,12 @@ export async function runCli({
         "  artood status             Show the local daemon status\n" +
         "  artood stop               Stop gracefully; keep the saved connection\n" +
         "  artood start              Restart using the saved connection\n" +
-        "  artood start --foreground Run in this terminal (Ctrl+C to stop)\n\n" +
+        "  artood start --foreground Run in this terminal (Ctrl+C to stop)\n" +
+        "  artood service <install|uninstall|status>\n" +
+        "                            Manage user-level auto-start service\n" +
+        "  artood doctor             Run local environment and connectivity diagnostics\n" +
+        "  artood init-private-dirs --confirm\n" +
+        "                            Create protected local temp and Codex home directories\n\n" +
         "  artood configure --file /absolute/team.json\n" +
         "    Save explicit local research/verifier settings for managed starts; see the package README.\n\n" +
         "Codex/Claude authentication stays local. Install and sign in to a model CLI before running tasks.\n" +
@@ -185,7 +195,23 @@ export async function runCli({
     return;
   }
   // Validate the immutable runtime pin before reading connection configuration.
-  const release = mode === "status" || mode === "stop" ? null : readRelease(packageDirectory);
+  const release = ["status", "stop", "doctor", "init-private-dirs", "service"].includes(mode)
+    ? null
+    : readRelease(packageDirectory);
+  if (mode === "service") {
+    const { manageService } = await import("./service.mjs");
+    return manageService({ action: args[1], env, packageDirectory, output });
+  }
+  if (mode === "doctor") {
+    const { runDoctor } = await import("./service.mjs");
+    const result = runDoctor({ env, output });
+    if (!result.ok) process.exitCode = 1;
+    return result;
+  }
+  if (mode === "init-private-dirs") {
+    const { initPrivateDirs } = await import("./service.mjs");
+    return initPrivateDirs({ args: args.slice(1), env, output });
+  }
   if (mode === "configure") {
     const { configureTeam } = await import("./team-config.mjs");
     return configureTeam({ args: args.slice(1), env, release, output });
