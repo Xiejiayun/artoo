@@ -259,17 +259,18 @@ export async function terminateAndConfirmProcessTree(
     await closedPromise;
     return;
   }
-  const platform = options.platform ?? process.platform;
+  const hostPlatform = process.platform;
   const timeoutMs = options.timeoutMs ?? 8000;
   const checkGone =
-    options.verifyProcessTreeGone ?? (platform === "win32" ? defaultVerifyProcessTreeGoneWin32 : (p) => isPidGone(p));
+    options.verifyProcessTreeGone ??
+    (hostPlatform === "win32" ? defaultVerifyProcessTreeGoneWin32 : (p) => isPidGone(p));
 
   try {
     child.stdin?.end();
   } catch {
     /* ignore */
   }
-  if (platform === "win32") {
+  if (hostPlatform === "win32") {
     spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], {
       windowsHide: true,
       timeout: Math.min(timeoutMs, 5000),
@@ -320,7 +321,7 @@ export async function executeAcpSingleTurnPrompt(
   const child = spawn(opts.resolved.executable, args, {
     cwd,
     env,
-    detached: platform !== "win32",
+    detached: process.platform !== "win32",
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -598,8 +599,8 @@ export function createAcpSingleTurnAdapter(options: AcpSingleTurnAdapterOptions)
     runtimeId: "acp-single-turn",
 
     async start(config: AgentInstanceConfig): Promise<AgentInstanceHandle> {
-      if (platform !== "win32" || arch !== "x64") {
-        throw new Error(`Single-turn execution requires Windows x64 (got ${platform}/${arch})`);
+      if (!new Set(["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"]).has(`${platform}-${arch}`)) {
+        throw new Error(`Single-turn execution requires a qualified desktop platform (got ${platform}/${arch})`);
       }
       if (!isSingleTurnTextRuntime(config.runtime)) {
         throw new Error(`Unsupported single-turn runtime '${config.runtime}'`);

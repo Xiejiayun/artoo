@@ -59,7 +59,7 @@ rl.on("line", async (line) => {
     return cmdPath;
   }
   const shPath = join(dir, "copilot");
-  writeFileSync(shPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 });
   return shPath;
 }
 
@@ -384,9 +384,14 @@ describe("acp-single-turn-adapter and cli-verification", () => {
     expect(controller.isVerifiedReady("copilot")).toBe(true);
     expect(registry.resolve("copilot")).toBe(adapter);
 
-    // Replace underlying script bytes -> refresh() invalidates verification & unregisters adapter.
+    // Replace underlying binary/script bytes -> refresh() invalidates verification & unregisters adapter.
     const underlyingScript = join(binDir, "fake-copilot-acp.cjs");
     writeFileSync(underlyingScript, `console.log("GitHub Copilot CLI 1.0.110.");\n`, "utf8");
+    if (process.platform !== "win32") {
+      writeFileSync(entry, `#!/bin/sh\n# v1.0.110\nexec "${process.execPath}" "${underlyingScript}" "$@"\n`, {
+        mode: 0o755,
+      });
+    }
     const refreshed = controller.refresh();
     expect(refreshed.entries.find((e) => e.id === "copilot")?.execution_status).toBe("installed_unverified");
     expect(controller.isVerifiedReady("copilot")).toBe(false);

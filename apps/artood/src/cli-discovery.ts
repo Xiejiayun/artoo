@@ -13,6 +13,7 @@ import {
   type DiscoverableCliId,
   type SingleTurnTextRuntimeId,
   isSingleTurnTextRuntime,
+  runtimeTierForCliId,
 } from "@artoo/domain";
 
 export interface ControlledCliSpec {
@@ -289,12 +290,16 @@ function mapFailureOutcome(status: CliConnectionVerificationOutcomeV1["status"])
   }
 }
 
+const QUALIFIED_SINGLE_TURN_PLATFORMS = new Set(["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"]);
+
 function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySamplerOptions): CliDiscoveryEntryV1 {
   const { spec } = candidate;
+  const runtime_tier = runtimeTierForCliId(spec.id);
   if (candidate.installStatus === "missing") {
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "missing",
       execution_status: spec.kind === "unsupported" ? "unsupported" : "unavailable",
       version: null,
@@ -309,6 +314,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "unverified_entrypoint",
       execution_status: "unavailable",
       version: null,
@@ -326,6 +332,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       ? {
           id: spec.id,
           display_name: spec.displayName,
+          runtime_tier,
           install_status: "installed",
           execution_status: "existing_runtime",
           version: candidate.version,
@@ -337,6 +344,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       : {
           id: spec.id,
           display_name: spec.displayName,
+          runtime_tier,
           install_status: "installed",
           execution_status: "disabled",
           version: candidate.version,
@@ -350,6 +358,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "unsupported",
       version: candidate.version,
@@ -361,15 +370,16 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
   }
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
-  if (platform !== "win32" || arch !== "x64") {
+  if (!QUALIFIED_SINGLE_TURN_PLATFORMS.has(`${platform}-${arch}`)) {
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "unavailable",
       version: candidate.version,
       reason_code: "platform_unsupported",
-      reason: "已安装，当前平台暂未开放执行资格（仅支持 Windows x64）",
+      reason: "已安装，当前平台暂未开放执行资格",
       can_verify: false,
       can_dispatch: false,
     };
@@ -378,6 +388,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "unsupported",
       version: candidate.version,
@@ -391,6 +402,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "disabled",
       version: candidate.version,
@@ -408,6 +420,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "installed_unverified",
       version: candidate.version,
@@ -421,6 +434,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
     return {
       id: spec.id,
       display_name: spec.displayName,
+      runtime_tier,
       install_status: "installed",
       execution_status: "ready_single_turn",
       version: candidate.version,
@@ -434,6 +448,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
   return {
     id: spec.id,
     display_name: spec.displayName,
+    runtime_tier,
     install_status: "installed",
     execution_status: "unavailable",
     version: candidate.version,

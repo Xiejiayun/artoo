@@ -526,8 +526,8 @@ export function createNodeFromConfig(
     ...(config.codex?.binaryPath ? { binaryOverrides: { codex: config.codex.binaryPath } } : {}),
     registeredRuntimes: new Set(config.runtimes),
     registry,
-    supportedRuntimes: binding ? new Set() : new Set(["copilot"]),
-    enabledRuntimes: binding ? new Set() : new Set(["copilot"]),
+    supportedRuntimes: new Set(["copilot"]),
+    enabledRuntimes: new Set(["copilot"]),
   });
   const acpSingleTurnAdapter = createAcpSingleTurnAdapter({
     sampler: singleTurnRuntime.sampler,
