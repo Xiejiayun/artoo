@@ -53,6 +53,7 @@
   [依赖升级](dependency-upgrades.md)、[优化原始清单](../opportunities.md)、
   [首轮优化待办](optimization-backlog-2026-11-13.zh-CN.md)。
 - 客户端：[2026-11-09 Web/Windows 收敛](release-convergence-2026-11-09.md)。
+- 闭环验收：[2026-12-02 20-PR 闭环实施与 Layer A 验收记录](closed-loop-validation-2026-12-02.zh-CN.md)。
 
 ## 历史里程碑与设计计划
 
