@@ -108,7 +108,10 @@ async function emit(
   payload: Record<string, unknown>,
 ): Promise<void> {
   await ctx.db.transaction(async (tx) => {
-    await appendEvent(tx, buildEvent(ctx, { type, actorType: "system", actorId: "system", correlationId, roomId, payload }));
+    await appendEvent(
+      tx,
+      buildEvent(ctx, { type, actorType: "system", actorId: "system", correlationId, roomId, payload }),
+    );
   });
 }
 
@@ -133,7 +136,10 @@ async function requireRoom(ctx: ServerContext, roomId: string): Promise<typeof r
   return room;
 }
 
-async function assertOptionalLinks(ctx: ServerContext, input: RecordLinks & { source_message_id?: string | null }): Promise<void> {
+async function assertOptionalLinks(
+  ctx: ServerContext,
+  input: RecordLinks & { source_message_id?: string | null },
+): Promise<void> {
   await requireRoom(ctx, input.room_id);
   if (input.task_id != null) {
     const task = (
@@ -422,6 +428,13 @@ export async function createBlocker(ctx: ServerContext, input: CreateBlockerInpu
     createdAt: now,
     updatedAt: now,
   });
+  if (input.task_id) {
+    // Suspend ready/backlog tasks when an active blocker is opened so the scheduler does not dispatch them.
+    await ctx.db.db
+      .update(tasks)
+      .set({ status: "blocked", updatedAt: now })
+      .where(and(eq(tasks.id, input.task_id), eq(tasks.organizationId, ctx.organizationId), eq(tasks.status, "ready")));
+  }
   await emit(ctx, "blocker.opened", id, input.room_id, {
     blocker_id: id,
     type: input.type,
@@ -459,6 +472,30 @@ export async function setBlockerStatus(
           ? "blocker.accepted_risk"
           : "blocker.opened";
   await emit(ctx, eventType, id, existing.room_id, { blocker_id: id, from: existing.status, to: status });
+  if (existing.task_id && status !== "open") {
+    const remainingOpen = await ctx.db.db
+      .select({ id: blockers.id })
+      .from(blockers)
+      .where(
+        and(
+          eq(blockers.organizationId, ctx.organizationId),
+          eq(blockers.taskId, existing.task_id),
+          eq(blockers.status, "open"),
+        ),
+      );
+    if (remainingOpen.length === 0) {
+      await ctx.db.db
+        .update(tasks)
+        .set({ status: "ready", updatedAt: now })
+        .where(
+          and(
+            eq(tasks.id, existing.task_id),
+            eq(tasks.organizationId, ctx.organizationId),
+            eq(tasks.status, "blocked"),
+          ),
+        );
+    }
+  }
   return getBlocker(ctx, id);
 }
 

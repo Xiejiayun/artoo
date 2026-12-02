@@ -70,6 +70,19 @@ export const SchedulerRankingSnapshotV1Schema = z
             runtime: id,
             available_runtimes: z.array(id).max(64),
             legacy_score: z.number().finite(),
+            // Optional additive load/fairness telemetry: omitted in legacy v1 snapshots.
+            telemetry: z
+              .object({
+                cpu_load: z.number().finite().min(0),
+                memory_used_pct: z.number().finite().min(0).max(100),
+                disk_free_gb: z.number().finite().min(0),
+                free_slots: count,
+              })
+              .strict()
+              .optional(),
+            repo_affinity: z.boolean().optional(),
+            task_kind: z.enum(["coding", "review", "verification"]).optional(),
+            queue_wait_ms: count.optional(),
           })
           .strict(),
       )
@@ -159,9 +172,36 @@ export function rankSchedulerCandidates(input: SchedulerRankingSnapshotV1) {
   const admitted = new Set(
     decisions.filter((decision) => decision.reasons.length === 0).map((d) => d.agent_instance_id),
   );
+  function computeEffectiveCandidateScore(candidate: SchedulerRankingSnapshotV1["candidates"][number]): number {
+    if (
+      candidate.telemetry === undefined &&
+      candidate.repo_affinity === undefined &&
+      candidate.task_kind === undefined &&
+      candidate.queue_wait_ms === undefined
+    ) {
+      return candidate.legacy_score;
+    }
+    let score = candidate.legacy_score;
+    if (candidate.telemetry) {
+      const cpuNormalized = Math.min(2, Math.max(0, candidate.telemetry.cpu_load));
+      score += candidate.telemetry.free_slots * 15;
+      score += (1 - cpuNormalized / 2) * 20;
+      score += (100 - candidate.telemetry.memory_used_pct) * 0.15;
+    }
+    if (candidate.repo_affinity) score += 12;
+    if (candidate.task_kind === "review" || candidate.task_kind === "verification") score += 25;
+    if (candidate.queue_wait_ms) score += Math.min(30, candidate.queue_wait_ms / 10_000);
+    return score;
+  }
+
   const ranked = snapshot.candidates
     .filter((candidate) => admitted.has(candidate.agent_instance_id))
-    .sort((a, b) => b.legacy_score - a.legacy_score || a.agent_instance_id.localeCompare(b.agent_instance_id));
+    .sort(
+      (a, b) =>
+        computeEffectiveCandidateScore(b) - computeEffectiveCandidateScore(a) ||
+        b.legacy_score - a.legacy_score ||
+        a.agent_instance_id.localeCompare(b.agent_instance_id),
+    );
   return {
     version: 1 as const,
     execution_authorized: false as const,
