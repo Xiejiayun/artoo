@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds explicit immutable lineage without changing legacy Task rows, parents or prior migration history", async () => {
   const before = await loadMigrationStatements("0069_scheduler_execution_requests.sql");

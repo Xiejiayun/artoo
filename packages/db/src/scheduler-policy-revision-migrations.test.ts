@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds bounded policy revisions, preserves existing data and restores them from backup", async () => {
   const before = await loadMigrationStatements("0066_scheduler_queue_metadata.sql");

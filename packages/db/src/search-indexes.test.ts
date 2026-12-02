@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 describe("literal search migration and embedded extension lifecycle", () => {
   let client: PgliteDbClient;

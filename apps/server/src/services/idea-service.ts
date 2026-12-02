@@ -36,7 +36,7 @@ import { AppError } from "../errors.js";
 import { buildEvent } from "../events.js";
 import { mapTask } from "../mappers.js";
 import { recordProjectDecision } from "./project-governance-service.js";
-import { mirrorSchedulerTask } from "./scheduler-projection-service.js";
+import { enqueueTask } from "./task-enqueue-service.js";
 
 function mapIdea(row: typeof projectIdeas.$inferSelect): ProjectIdeaV1 {
   const parsedDraft = Array.isArray(row.splitDraftJson)
@@ -717,9 +717,10 @@ export async function materializeProjectIdea(
       const isRoot = item.depends_on_keys.length === 0;
       const initialTaskStatus = isRoot ? "ready" : "backlog";
 
-      const [taskRow] = await tx
-        .insert(tasks)
-        .values({
+      const { task: taskRow } = await enqueueTask(
+        ctx,
+        tx,
+        {
           id: taskId,
           organizationId: ctx.organizationId,
           projectId: idea.projectId,
@@ -735,8 +736,9 @@ export async function materializeProjectIdea(
           createdById: ctx.actorUserId,
           createdAt: now,
           updatedAt: now,
-        })
-        .returning();
+        },
+        { kind: "idea", key: ideaId, targetKey: item.key, eventId: item.key },
+      );
 
       await tx.insert(rooms).values({
         id: roomId,
@@ -747,8 +749,6 @@ export async function materializeProjectIdea(
         name: `[${code}] ${item.title}`.slice(0, 120),
         createdAt: now,
       });
-
-      await mirrorSchedulerTask(ctx, tx, taskRow!.id);
 
       taskIdByKey.set(item.key, taskId);
       createdTasks.push(mapTask(taskRow!));

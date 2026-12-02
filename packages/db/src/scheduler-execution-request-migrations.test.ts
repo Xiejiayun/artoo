@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds separate conditional execution requests atomically and preserves immutable history through backup", async () => {
   const before = await loadMigrationStatements("0068_scheduler_intents.sql");

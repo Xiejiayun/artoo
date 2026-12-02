@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds logical execution leases without backfill and preserves precise fenced history through restore", async () => {
   const grants = await loadMigrationStatements("0073_scheduler_start_grants.sql");

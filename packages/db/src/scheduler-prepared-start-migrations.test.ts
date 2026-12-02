@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds prepared-start history without inventing snapshots for consumed requests and restores immutable bindings", async () => {
   const before = await loadMigrationStatements("0071_scheduler_execution_consumption.sql");

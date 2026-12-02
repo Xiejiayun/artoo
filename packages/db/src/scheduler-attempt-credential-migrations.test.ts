@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("adds attempt credentials without backfill and preserves bounded immutable secrets through rollback and restore", async () => {
   const leases = await loadMigrationStatements("0074_scheduler_execution_leases.sql");

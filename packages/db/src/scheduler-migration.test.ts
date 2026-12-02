@@ -3,8 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
 import { schedulerTaskProjections } from "./scheduler-schema.js";
-import { runs, tasks } from "./schema.js";
-import { seed } from "./seed.js";
+import { runs } from "./schema.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 describe("additive scheduler migration", () => {
   const clients: PgliteDbClient[] = [];
@@ -19,17 +19,8 @@ describe("additive scheduler migration", () => {
     await client.migrate(baseline);
     const now = "2026-06-13T00:00:00.000Z";
     await seed(client, now);
-    await client.db.insert(tasks).values({
-      id: "existing",
-      organizationId: "org_default",
-      projectId: "proj_artoo",
-      title: "Existing task",
-      status: "running",
-      createdByType: "user",
-      createdById: "user_owner",
-      createdAt: now,
-      updatedAt: now,
-    });
+    await client.db.execute(sql`INSERT INTO tasks (id, organization_id, project_id, title, status, created_by_type, created_by_id, created_at, updated_at)
+      VALUES ('existing', 'org_default', 'proj_artoo', 'Existing task', 'running', 'user', 'user_owner', ${now}, ${now})`);
     await client.db.insert(runs).values({
       id: "existing_run",
       organizationId: "org_default",
@@ -40,7 +31,9 @@ describe("additive scheduler migration", () => {
       status: "running",
       createdAt: now,
     });
-    const originalTasks = await client.db.select().from(tasks),
+    const readHistoricalTasks = async (database = client) =>
+      (await database.db.execute(sql`SELECT to_jsonb(t) - 'requirement_id' AS row FROM tasks t ORDER BY id`)).rows;
+    const originalTasks = await readHistoricalTasks(),
       originalRuns = await client.db.select().from(runs);
     const journal = (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows;
     const all = await loadMigrationStatements();
@@ -50,7 +43,7 @@ describe("additive scheduler migration", () => {
     expect(
       (await client.db.execute(sql`SELECT to_regclass('public.scheduler_task_projections') AS name`)).rows,
     ).toEqual([{ name: null }]);
-    expect(await client.db.select().from(tasks)).toEqual(originalTasks);
+    expect(await readHistoricalTasks()).toEqual(originalTasks);
     expect(await client.db.select().from(runs)).toEqual(originalRuns);
     await client.migrate(all);
     expect(
@@ -79,7 +72,7 @@ describe("additive scheduler migration", () => {
     const restored = await PgliteDbClient.create({ archive });
     clients.push(restored);
     await restored.migrate(all);
-    expect(await restored.db.select().from(tasks)).toEqual(originalTasks);
+    expect(await readHistoricalTasks(restored)).toEqual(originalTasks);
     expect(await restored.db.select().from(runs)).toEqual(originalRuns);
     expect(await restored.db.select().from(schedulerTaskProjections)).toEqual(
       await client.db.select().from(schedulerTaskProjections),

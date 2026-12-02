@@ -2,7 +2,7 @@ import { PgliteDbClient } from "@artoo/storage";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { seed } from "./seed.js";
+import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 it("appends shadow storage without rewriting legacy Task/Run/projection history or granting execution", async () => {
   const before = await loadMigrationStatements("0064_task_enqueue.sql"),

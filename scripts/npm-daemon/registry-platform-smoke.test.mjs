@@ -33,9 +33,9 @@ const args = [
   evidence,
 ];
 
-test("published verification fixes rc.9 and rejects package overrides, unpinned sources and unsupported hosts", () => {
+test("published verification fixes rc.10 and rejects package overrides, unpinned sources and unsupported hosts", () => {
   assert.equal(releaseName, "@jiayunxie/artood");
-  assert.equal(releaseVersion, "0.1.0-rc.9");
+  assert.equal(releaseVersion, "0.1.0-rc.10");
   assert.equal(parseRegistryArguments(args).sourceCommit, source);
   for (const extra of [
     ["--version", "latest"],
