@@ -10,7 +10,11 @@ import {
   type Agent,
   type LogicalAgentConfigurationV1,
   type LogicalAgentConfigurationRecordV1,
+  type ProjectAuthorizationV1,
+  ProjectDecisionV1,
   type ProjectSquadV1,
+  RecordProjectDecisionRequest,
+  UpdateProjectAuthorizationRequest,
   type ComputerAdmissionV1,
   TaskDelegationTreeV1Schema,
   type MessageReconciliationV1,
@@ -537,6 +541,32 @@ export class ApiClient {
       body: { version: 1, expected_revision: expectedRevision, agent_ids: agentIds },
     });
     return { squad: ProjectSquadV1Schema.parse(result.squad) };
+  }
+  getProjectAuthorization(projectId: string): Promise<{ authorization: ProjectAuthorizationV1 }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/authorization`);
+  }
+  putProjectAuthorization(
+    projectId: string,
+    body: UpdateProjectAuthorizationRequest,
+  ): Promise<{ authorization: ProjectAuthorizationV1 }> {
+    return this.request("PUT", `/projects/${encodeURIComponent(projectId)}/authorization`, { body });
+  }
+  revokeProjectAuthorization(
+    projectId: string,
+    expectedVersion: number,
+  ): Promise<{ authorization: ProjectAuthorizationV1 }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectId)}/authorization/revoke`, {
+      body: { expected_version: expectedVersion },
+    });
+  }
+  listProjectDecisions(projectId: string): Promise<{ decisions: ProjectDecisionV1[] }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/decisions`);
+  }
+  recordProjectDecision(
+    projectId: string,
+    body: RecordProjectDecisionRequest,
+  ): Promise<{ decision: ProjectDecisionV1; replayed: boolean }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectId)}/decisions`, { body });
   }
   async getComputerAdmission(computerId: string): Promise<{ admission: ComputerAdmissionV1 }> {
     const result = await this.request<{ admission: unknown }>(

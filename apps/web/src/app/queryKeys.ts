@@ -7,6 +7,9 @@ export const queryKeys = {
   bootstrap: ["bootstrap"] as const,
   agentConfiguration: (id: string) => ["agent-configuration", id] as const,
   projectSquad: (id?: string) => (id ? (["project-squad", id] as const) : (["project-squad"] as const)),
+  projectAuthorization: (id?: string) =>
+    id ? (["project-authorization", id] as const) : (["project-authorization"] as const),
+  projectDecisions: (id?: string) => (id ? (["project-decisions", id] as const) : (["project-decisions"] as const)),
   computerAdmission: (id: string) => ["computer-admission", id] as const,
   schedulingPolicy: (kind: string, id: string) => ["scheduling-policy", kind, id] as const,
   session: ["session"] as const,
