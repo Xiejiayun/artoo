@@ -9,6 +9,44 @@ import {
   executeDeployOnMerge,
   triggerPostMergeDeploy,
 } from "./services/deployment-gate-service.js";
+import {
+  listProjectLiveDeployments,
+  recordExternalLiveProbe,
+  rollbackLiveDeployment,
+  submitLiveBusinessAcceptance,
+} from "./services/live-deployment-service.js";
+
+const ExternalProbeBodySchema = z
+  .object({
+    observed_url: z.string().url(),
+    http_status: z.number().int().min(100).max(599),
+    observed_release_id: z.string().min(1).nullable(),
+    observed_artifact_digest: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .nullable(),
+    functional_checks: z
+      .array(z.object({ name: z.string().min(1), passed: z.boolean(), detail: z.string().optional() }).strict())
+      .min(1),
+    probed_at: z.string().optional(),
+  })
+  .strict();
+
+const BusinessAcceptanceBodySchema = z
+  .object({
+    outcome: z.enum(["accepted", "rejected"]),
+    notes: z.string().max(4000).optional(),
+    checklist: z.array(z.object({ item: z.string().min(1), passed: z.boolean() }).strict()),
+  })
+  .strict();
+
+const LiveRollbackBodySchema = z
+  .object({
+    automatic: z.boolean().optional(),
+    reason: z.string().min(1).max(2000),
+    reprobe: ExternalProbeBodySchema,
+  })
+  .strict();
 
 const PostMergeGateBodySchema = z
   .object({
@@ -86,5 +124,33 @@ export function registerDeploymentGateRoutes(app: FastifyInstance, ctx: ServerCo
     if (!parsed.success) throw AppError.validation("Invalid post-merge deploy payload", parsed.error.flatten());
     const result = await triggerPostMergeDeploy(requestContext(ctx, request), id, deliveryId, parsed.data);
     return reply.status(result.replayed ? 200 : 201).send(result);
+  });
+
+  app.get("/api/v1/projects/:id/live-deployments", async (request) => {
+    const { id } = request.params as { id: string };
+    return { deployments: await listProjectLiveDeployments(requestContext(ctx, request), id) };
+  });
+
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/probe", async (request) => {
+    const { id, deploymentId } = request.params as { id: string; deploymentId: string };
+    const parsed = ExternalProbeBodySchema.safeParse(request.body);
+    if (!parsed.success) throw AppError.validation("Invalid external probe payload", parsed.error.flatten());
+    return { deployment: await recordExternalLiveProbe(requestContext(ctx, request), id, deploymentId, parsed.data) };
+  });
+
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/business-acceptance", async (request) => {
+    const { id, deploymentId } = request.params as { id: string; deploymentId: string };
+    const parsed = BusinessAcceptanceBodySchema.safeParse(request.body);
+    if (!parsed.success) throw AppError.validation("Invalid business acceptance payload", parsed.error.flatten());
+    return {
+      deployment: await submitLiveBusinessAcceptance(requestContext(ctx, request), id, deploymentId, parsed.data),
+    };
+  });
+
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/rollback", async (request) => {
+    const { id, deploymentId } = request.params as { id: string; deploymentId: string };
+    const parsed = LiveRollbackBodySchema.safeParse(request.body);
+    if (!parsed.success) throw AppError.validation("Invalid live rollback payload", parsed.error.flatten());
+    return rollbackLiveDeployment(requestContext(ctx, request), id, deploymentId, parsed.data);
   });
 }

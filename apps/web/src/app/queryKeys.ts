@@ -15,6 +15,8 @@ export const queryKeys = {
   projectRequirements: (id?: string | null) =>
     id ? (["project-requirements", id] as const) : (["project-requirements"] as const),
   unifiedInbox: ["unified-inbox"] as const,
+  liveDeployments: (projectId?: string | null) =>
+    projectId ? (["live-deployments", projectId] as const) : (["live-deployments"] as const),
   computerAdmission: (id: string) => ["computer-admission", id] as const,
   schedulingPolicy: (kind: string, id: string) => ["scheduling-policy", kind, id] as const,
   session: ["session"] as const,
