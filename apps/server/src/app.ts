@@ -44,6 +44,7 @@ import { registerIdeaRoutes } from "./idea-routes.js";
 import { registerWorkspaceHandoffRoutes } from "./workspace-handoff-routes.js";
 import { registerRunEpochRoutes } from "./run-epoch-routes.js";
 import { registerRequirementVerificationRoutes } from "./requirement-verification-routes.js";
+import { registerDeliveryRoutes } from "./delivery-routes.js";
 import { registerResourceRoutes } from "./resource-routes.js";
 import { registerSchedulerModelRoutes } from "./scheduler-model-routes.js";
 import { startSchedulerProjectionMonitor } from "./services/scheduler-projection-service.js";
@@ -249,6 +250,7 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
   registerWorkspaceHandoffRoutes(app, ctx);
   registerRunEpochRoutes(app, ctx);
   registerRequirementVerificationRoutes(app, ctx);
+  registerDeliveryRoutes(app, ctx);
   registerTeamResourceRoutes(app, ctx);
   registerSchedulerModelRoutes(app, ctx);
   registerResourceRoutes(app, ctx, (computerId, deviceIds) => {
