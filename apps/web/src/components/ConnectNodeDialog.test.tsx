@@ -32,10 +32,24 @@ const device: Device = {
 };
 
 describe("one-command machine connection", () => {
-  it.each(["windows", "npm"] as const)("uses the same pinned official npm package on %s", (platform) => {
+  it.each(["windows", "linux", "macos", "npm"] as const)("uses the pinned official npm package on %s", (platform) => {
     expect(daemonConnectCommand("https://artoo.example.com", "ABCD-1234", platform)).toBe(
       "npx -y @jiayunxie/artood@0.1.0-rc.9 connect --server https://artoo.example.com --code ABCD-1234",
     );
+  });
+
+  it("supports dynamic package version from bootstrap while rejecting unsafe overrides", () => {
+    expect(
+      daemonConnectCommand("https://artoo.example.com", "ABCD-1234", "linux", {
+        packageName: "@jiayunxie/artood",
+        version: "0.2.0-rc.1",
+      }),
+    ).toBe("npx -y @jiayunxie/artood@0.2.0-rc.1 connect --server https://artoo.example.com --code ABCD-1234");
+    expect(() =>
+      daemonConnectCommand("https://artoo.example.com", "ABCD-1234", "linux", {
+        version: "0.2.0;rm -rf /",
+      }),
+    ).toThrow();
   });
 
   it("rejects unsafe command origins and codes", () => {
@@ -52,7 +66,7 @@ describe("one-command machine connection", () => {
       expect(() => daemonConnectCommand(origin, "ABCD-1234")).toThrow();
     }
     expect(() => daemonConnectCommand("https://artoo.example.com", "ABCD-1234;echo")).toThrow();
-    for (const unsupported of ["ios", "macos", "linux"] as const) {
+    for (const unsupported of ["ios", "android"] as const) {
       expect(() => daemonConnectCommand("https://artoo.example.com", "ABCD-1234", unsupported)).toThrow();
     }
   });
