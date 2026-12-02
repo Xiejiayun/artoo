@@ -14,6 +14,7 @@ export const queryKeys = {
   ideaDetail: (id?: string | null) => (id ? (["idea-detail", id] as const) : (["idea-detail"] as const)),
   projectRequirements: (id?: string | null) =>
     id ? (["project-requirements", id] as const) : (["project-requirements"] as const),
+  unifiedInbox: ["unified-inbox"] as const,
   computerAdmission: (id: string) => ["computer-admission", id] as const,
   schedulingPolicy: (kind: string, id: string) => ["scheduling-policy", kind, id] as const,
   session: ["session"] as const,

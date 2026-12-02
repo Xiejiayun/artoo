@@ -5,6 +5,7 @@ import {
   Brain,
   ChevronDown,
   Hash,
+  Inbox,
   LayoutDashboard,
   Monitor,
   Plus,
@@ -55,6 +56,16 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
             <span>Control plane</span>
           </div>
           <ul className="app-nav__links">
+            <li>
+              <NavLink
+                to="/inbox"
+                onClick={onNavigate}
+                className={({ isActive }) => `os-nav-link${isActive ? " is-active" : ""}`}
+              >
+                <Inbox size={15} aria-hidden="true" />
+                <span>Inbox</span>
+              </NavLink>
+            </li>
             <li>
               <NavLink
                 to="/overview"

@@ -17,6 +17,8 @@ const TABS = [
   { to: "/", label: "Workspace" },
 ];
 const TITLES: Record<string, string> = {
+  "/inbox": "Inbox",
+  "/ideas": "Ideas",
   "/overview": "Overview",
   "/computers": "Machines",
   "/agents": "Agents",
