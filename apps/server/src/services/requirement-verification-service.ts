@@ -5,6 +5,7 @@ import {
   projectIdeas,
   projectRequirements,
   projects,
+  requirementIndependentReviews,
   requirementVerifications,
   tasks,
 } from "@artoo/db";
@@ -268,6 +269,27 @@ export async function acceptRequirement(
           passed: verRow?.passedCount ?? 0,
           total: verRow?.totalCount ?? 0,
         },
+      );
+    }
+
+    const latestReview = (
+      await tx
+        .select()
+        .from(requirementIndependentReviews)
+        .where(
+          and(
+            eq(requirementIndependentReviews.requirementId, requirementId),
+            eq(requirementIndependentReviews.verificationId, verRow.id),
+            eq(requirementIndependentReviews.organizationId, ctx.organizationId),
+          ),
+        )
+        .orderBy(desc(requirementIndependentReviews.createdAt))
+        .limit(1)
+    )[0];
+    if (latestReview && latestReview.outcome === "changes_requested") {
+      throw AppError.conflict(
+        `INDEPENDENT_REVIEW_CHANGES_REQUESTED: reviewer ${latestReview.reviewerAgentId} requested changes on verification ${verRow.id}`,
+        { code: "INDEPENDENT_REVIEW_CHANGES_REQUESTED", review_id: latestReview.id },
       );
     }
 

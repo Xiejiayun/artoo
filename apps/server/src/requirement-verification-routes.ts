@@ -11,6 +11,25 @@ import {
   listProjectRequirementsProgress,
   recordRequirementVerification,
 } from "./services/requirement-verification-service.js";
+import {
+  recordIndependentRequirementReview,
+  triggerBoundedAutoRepair,
+} from "./services/requirement-review-repair-service.js";
+
+const RecordIndependentReviewSchema = z
+  .object({
+    author_agent_id: z.string().min(1).max(128),
+    reviewer_agent_id: z.string().min(1).max(128),
+    manifest_digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    outcome: z.enum(["approved", "changes_requested"]),
+    findings_summary: z.string().min(1).max(4000),
+    criteria_coverage: z
+      .array(z.object({ criterion: z.string().min(1), covered: z.boolean(), note: z.string().optional() }).strict())
+      .optional(),
+  })
+  .strict();
+
+const AutoRepairBodySchema = z.object({ reason: z.string().max(4000).optional() }).strict();
 
 const RecordVerificationBodySchema = z
   .object({
@@ -53,5 +72,21 @@ export function registerRequirementVerificationRoutes(app: FastifyInstance, ctx:
     const { id } = request.params as { id: string };
     const requirement = await acceptRequirement(requestContext(ctx, request), id);
     return { requirement };
+  });
+
+  app.post("/api/v1/requirements/:id/independent-reviews", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = RecordIndependentReviewSchema.safeParse(request.body);
+    if (!parsed.success) throw AppError.validation("Invalid independent review payload", parsed.error.flatten());
+    const review = await recordIndependentRequirementReview(requestContext(ctx, request), id, parsed.data);
+    return reply.status(201).send({ review });
+  });
+
+  app.post("/api/v1/requirements/:id/auto-repair", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = AutoRepairBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) throw AppError.validation("Invalid auto-repair payload", parsed.error.flatten());
+    const result = await triggerBoundedAutoRepair(requestContext(ctx, request), id, parsed.data);
+    return reply.status(201).send(result);
   });
 }
