@@ -1,6 +1,57 @@
+import { existsSync, statfsSync } from "node:fs";
+import { cpus, freemem, loadavg, totalmem } from "node:os";
 import type { NodeHeartbeat, RuntimeStatus } from "@artoo/protocol";
 
 import type { AdapterRegistry } from "./adapter-registry.js";
+
+export interface SystemResourceSamplerOptions {
+  workspaceRoots?: readonly string[];
+  statfs?: typeof statfsSync;
+}
+
+/**
+ * Samples live host CPU load, memory usage percentage, and free disk space (GiB)
+ * for the first accessible workspace root. Falls back gracefully if OS counters
+ * are unavailable so heartbeats never fail due to telemetry read errors.
+ */
+export function createSystemResourceSampler(
+  options: SystemResourceSamplerOptions = {},
+): () => NodeHeartbeat["resources"] {
+  const statfs = options.statfs ?? statfsSync;
+  const roots = options.workspaceRoots ?? [];
+  return () => {
+    let cpuLoad = 0;
+    try {
+      const load1m = loadavg()[0] ?? 0;
+      const coreCount = Math.max(1, cpus().length);
+      cpuLoad = Number.isFinite(load1m) && load1m >= 0 ? Math.round((load1m / coreCount) * 100) / 100 : 0;
+    } catch {
+      cpuLoad = 0;
+    }
+    let memoryUsedPct = 0;
+    try {
+      const total = totalmem();
+      const free = freemem();
+      if (total > 0) {
+        memoryUsedPct = Math.min(100, Math.max(0, Math.round(((total - free) / total) * 1000) / 10));
+      }
+    } catch {
+      memoryUsedPct = 0;
+    }
+    let diskFreeGb = 0;
+    try {
+      const target = roots.find((root) => root && existsSync(root)) ?? process.cwd();
+      const stats = statfs(target);
+      const bytes = Number(stats.bavail) * Number(stats.bsize);
+      if (Number.isFinite(bytes) && bytes >= 0) {
+        diskFreeGb = Math.round((bytes / (1024 * 1024 * 1024)) * 10) / 10;
+      }
+    } catch {
+      diskFreeGb = 0;
+    }
+    return { cpu_load: cpuLoad, memory_used_pct: memoryUsedPct, disk_free_gb: diskFreeGb };
+  };
+}
 
 /**
  * Default `node.heartbeat` producer for registry-mode nodes. It advertises every

@@ -2,7 +2,7 @@ import { nodeHeartbeatSchema } from "@artoo/protocol";
 import { describe, expect, it } from "vitest";
 
 import { createAdapterRegistry } from "./adapter-registry.js";
-import { createRegistryHeartbeat } from "./heartbeat.js";
+import { createRegistryHeartbeat, createSystemResourceSampler } from "./heartbeat.js";
 import { claudeCodeRuntime, codexRuntime } from "./runtimes.js";
 
 describe("createRegistryHeartbeat", () => {
@@ -92,5 +92,30 @@ describe("createRegistryHeartbeat", () => {
     const hb = createRegistryHeartbeat({ nodeId: "n", registry, cliDiscovery: () => cliDiscovery })();
     expect(nodeHeartbeatSchema.parse(hb).cli_discovery).toEqual(cliDiscovery);
     expect(hb.runtimes).toHaveLength(2);
+  });
+});
+
+describe("createSystemResourceSampler", () => {
+  it("reports real non-negative telemetry and computes free disk space from statfs", () => {
+    const sample = createSystemResourceSampler({
+      workspaceRoots: [process.cwd()],
+      statfs: (() => ({ bavail: 1024 * 1024, bsize: 4096 })) as unknown as typeof import("node:fs").statfsSync,
+    });
+    const res = sample();
+    expect(res.cpu_load).toBeGreaterThanOrEqual(0);
+    expect(res.memory_used_pct).toBeGreaterThanOrEqual(0);
+    expect(res.memory_used_pct).toBeLessThanOrEqual(100);
+    expect(res.disk_free_gb).toBe(4);
+  });
+
+  it("falls back to 0 disk_free_gb when statfs fails", () => {
+    const sample = createSystemResourceSampler({
+      workspaceRoots: [process.cwd()],
+      statfs: (() => {
+        throw new Error("EACCES");
+      }) as unknown as typeof import("node:fs").statfsSync,
+    });
+    const res = sample();
+    expect(res.disk_free_gb).toBe(0);
   });
 });

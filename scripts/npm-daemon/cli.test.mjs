@@ -95,6 +95,11 @@ test("CLI only dispatches explicit supported entrypoints", () => {
   assert.equal(parseArguments(["--help"]), "help");
   assert.equal(parseArguments(["--version"]), "version");
   assert.equal(parseArguments(["configure", "--file", "/absolute/team.json"]), "configure");
+  assert.equal(parseArguments(["service", "install"]), "service");
+  assert.equal(parseArguments(["service", "status"]), "service");
+  assert.equal(parseArguments(["service", "uninstall"]), "service");
+  assert.equal(parseArguments(["doctor"]), "doctor");
+  assert.equal(parseArguments(["init-private-dirs", "--confirm"]), "init-private-dirs");
   for (const args of [
     ["--windows-supervised-daemon"],
     ["--version", "start"],
