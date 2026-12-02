@@ -13,6 +13,7 @@ import {
   type CreateProjectIdeaRequest,
   type IdeaDisagreementV1,
   type IdeaMessageV1,
+  type InboxResponseV1,
   type MaterializeIdeaRequest,
   type ProjectAuthorizationV1,
   type ProjectDecisionV1,
@@ -20,6 +21,7 @@ import {
   type ProjectRequirementV1,
   type ProjectSquadV1,
   type RecordProjectDecisionRequest,
+  type RequirementWithVerificationV1,
   type ResolveIdeaDisagreementRequest,
   type UpdateProjectAuthorizationRequest,
   type ComputerAdmissionV1,
@@ -623,6 +625,19 @@ export class ApiClient {
   }
   listProjectRequirements(projectId: string): Promise<{ requirements: ProjectRequirementV1[] }> {
     return this.request("GET", `/projects/${encodeURIComponent(projectId)}/requirements`);
+  }
+  getUnifiedInbox(): Promise<InboxResponseV1> {
+    return this.request("GET", "/inbox");
+  }
+  getProjectRequirementsProgress(projectId: string): Promise<{
+    project_id: string;
+    requirements: RequirementWithVerificationV1[];
+    open_disagreements_count: number;
+  }> {
+    return this.request("GET", `/projects/${encodeURIComponent(projectId)}/requirements/progress`);
+  }
+  acceptRequirement(requirementId: string): Promise<{ requirement: RequirementWithVerificationV1 }> {
+    return this.request("POST", `/requirements/${encodeURIComponent(requirementId)}/accept`);
   }
   escalateTaskToIdea(
     taskId: string,
