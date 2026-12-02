@@ -595,6 +595,38 @@ export class ApiClient {
       idempotencyKey: key,
     });
   }
+  claimAgentInstance(id: string, projectId: string, key?: string): Promise<{ agent_instance: AgentInstance }> {
+    return this.request("POST", `/agent-instances/${encodeURIComponent(id)}/claim`, {
+      body: { project_id: projectId },
+      ...(key ? { idempotencyKey: key } : {}),
+    });
+  }
+  releaseAgentInstance(id: string, key?: string): Promise<{ agent_instance: AgentInstance }> {
+    return this.request("POST", `/agent-instances/${encodeURIComponent(id)}/release`, {
+      ...(key ? { idempotencyKey: key } : {}),
+    });
+  }
+  cloneProjectInstance(
+    projectId: string,
+    body: { source_instance_id: string; workspace_root?: string },
+  ): Promise<{ agent_instance: AgentInstance }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectId)}/team/clone-instance`, { body });
+  }
+  provisionProjectTeam(
+    projectId: string,
+    members: Array<{
+      computer_id: string;
+      runtime: string;
+      agent_id?: string;
+      display_name?: string;
+      kind?: string;
+      workspace_root?: string;
+    }>,
+  ): Promise<{ agents: Agent[]; agent_instances: AgentInstance[] }> {
+    return this.request("POST", `/projects/${encodeURIComponent(projectId)}/team/provision`, {
+      body: { members },
+    });
+  }
   setAgentEnabled(id: string, enabled: boolean, key: string): Promise<unknown> {
     return this.request("PATCH", `/agent-instances/${encodeURIComponent(id)}`, {
       body: { enabled },

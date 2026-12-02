@@ -40,11 +40,7 @@ export interface SeedOptions {
  * This is exactly enough for the scheduler to pick an idle instance and run the
  * mock loop end to end.
  */
-export async function seed(
-  client: DbClient,
-  now: string,
-  options: SeedOptions = {},
-): Promise<SeedIds> {
+export async function seed(client: DbClient, now: string, options: SeedOptions = {}): Promise<SeedIds> {
   const ids: SeedIds = {
     organizationId: "org_default",
     userId: "user_owner",
@@ -80,55 +76,65 @@ export async function seed(
 
     // Historical migration fixtures also use this seed. Explicit original
     // columns keep later schema additions out of their pre-upgrade inserts.
-    if (options.demoResources !== false) await tx.execute(sql`
+    if (options.demoResources !== false)
+      await tx.execute(sql`
       INSERT INTO computers (id, organization_id, display_name, hostname, os, arch, status, last_heartbeat_at, resources, capabilities, created_at)
       VALUES (${ids.computerId}, ${ids.organizationId}, 'Local Mock', 'localhost', 'windows', 'x64', 'online', ${now}, '{}'::jsonb, '["code.modify","test.run"]'::jsonb, ${now})
     `);
 
-    if (options.demoResources !== false) await tx.insert(modelProfiles).values([
-      profile("model_fast_fix", "fast_fix", "low", "fast", ["code.modify"], now),
-      profile("model_standard_coding", "standard_coding", "medium", "normal", ["code.modify", "test.run"], now),
-      profile("model_deep_architect", "deep_architect", "premium", "slow", ["code.modify", "code.review"], now),
-    ]);
+    if (options.demoResources !== false)
+      await tx
+        .insert(modelProfiles)
+        .values([
+          profile("model_fast_fix", "fast_fix", "low", "fast", ["code.modify"], now),
+          profile("model_standard_coding", "standard_coding", "medium", "normal", ["code.modify", "test.run"], now),
+          profile("model_deep_architect", "deep_architect", "premium", "slow", ["code.modify", "code.review"], now),
+        ]);
 
-    await tx.insert(effortProfiles).values([
-      effort("effort_fast_fix", "fast_fix", "low", 15, now),
-      effort("effort_standard_coding", "standard_coding", "medium", 60, now),
-      effort("effort_deep_architect", "deep_architect", "high", 120, now),
-    ]);
+    await tx
+      .insert(effortProfiles)
+      .values([
+        effort("effort_fast_fix", "fast_fix", "low", 15, now),
+        effort("effort_standard_coding", "standard_coding", "medium", 60, now),
+        effort("effort_deep_architect", "deep_architect", "high", 120, now),
+      ]);
 
-    if (options.demoResources !== false) await tx.execute(sql`
+    if (options.demoResources !== false)
+      await tx.execute(sql`
       INSERT INTO agents (id, organization_id, display_name, kind, status, capabilities, created_at)
       VALUES (${ids.agentId}, ${ids.organizationId}, 'Mock Coder', 'mock', 'idle', '["code.modify","test.run"]'::jsonb, ${now})
     `);
 
-    if (options.demoResources !== false) await tx.insert(agentRuntimes).values({
-      id: "runtime_mock",
-      organizationId: ids.organizationId,
-      computerId: ids.computerId,
-      runtime: "mock",
-      version: "0.1.0",
-      status: "available",
-      // Fresh heartbeat timestamp so the runtime is schedulable under the #15
-      // Part 3 staleness gate (a null last_seen_at would be treated as stale).
-      lastSeenAt: now,
-      metadata: {},
-    });
+    if (options.demoResources !== false)
+      await tx.insert(agentRuntimes).values({
+        id: "runtime_mock",
+        organizationId: ids.organizationId,
+        computerId: ids.computerId,
+        runtime: "mock",
+        version: "0.1.0",
+        status: "available",
+        // Fresh heartbeat timestamp so the runtime is schedulable under the #15
+        // Part 3 staleness gate (a null last_seen_at would be treated as stale).
+        lastSeenAt: now,
+        metadata: {},
+      });
 
-    if (options.demoResources !== false) await tx.insert(agentInstances).values({
-      id: ids.agentInstanceId,
-      organizationId: ids.organizationId,
-      projectId: ids.projectId,
-      computerId: ids.computerId,
-      agentId: ids.agentId,
-      runtime: "mock",
-      modelProfileId: "model_standard_coding",
-      effortProfileId: "effort_standard_coding",
-      status: "idle",
-      workspaceRoot,
-      config: {},
-      createdAt: now,
-    });
+    if (options.demoResources !== false)
+      await tx.insert(agentInstances).values({
+        id: ids.agentInstanceId,
+        organizationId: ids.organizationId,
+        projectId: ids.projectId,
+        computerId: ids.computerId,
+        agentId: ids.agentId,
+        runtime: "mock",
+        modelProfileId: "model_standard_coding",
+        effortProfileId: "effort_standard_coding",
+        status: "idle",
+        workspaceRoot,
+        memoryScope: `project:${ids.projectId}:instance:${ids.agentInstanceId}`,
+        config: {},
+        createdAt: now,
+      });
   });
 
   return ids;
