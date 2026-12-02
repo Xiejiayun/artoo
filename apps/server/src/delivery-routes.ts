@@ -11,6 +11,15 @@ import {
   syncDeliveryCiStatus,
   withdrawDeliveryBatch,
 } from "./services/delivery-service.js";
+import { exportSignedDeliveryAuditBundle, publishDeliveryGithubRelease } from "./services/delivery-release-service.js";
+
+const PublishReleaseBodySchema = z
+  .object({
+    release_tag: z.string().min(1).max(128),
+    release_url: z.string().url(),
+    checksums_sha256: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  })
+  .strict();
 
 const CreateDeliveryBodySchema = z
   .object({
@@ -64,5 +73,17 @@ export function registerDeliveryRoutes(app: FastifyInstance, ctx: ServerContext)
   app.post("/api/v1/projects/:id/deliveries/:deliveryId/rollback", async (request) => {
     const { id, deliveryId } = request.params as { id: string; deliveryId: string };
     return withdrawDeliveryBatch(requestContext(ctx, request), id, deliveryId);
+  });
+
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/publish-release", async (request) => {
+    const { id, deliveryId } = request.params as { id: string; deliveryId: string };
+    const parsed = PublishReleaseBodySchema.safeParse(request.body);
+    if (!parsed.success) throw AppError.validation("Invalid release publication payload", parsed.error.flatten());
+    return { release: await publishDeliveryGithubRelease(requestContext(ctx, request), id, deliveryId, parsed.data) };
+  });
+
+  app.get("/api/v1/projects/:id/deliveries/:deliveryId/audit-bundle", async (request) => {
+    const { id, deliveryId } = request.params as { id: string; deliveryId: string };
+    return exportSignedDeliveryAuditBundle(requestContext(ctx, request), id, deliveryId);
   });
 }
