@@ -165,6 +165,7 @@ export function mapAgentInstance(row: typeof agentInstances.$inferSelect): Agent
     effort_profile_id: row.effortProfileId,
     status: row.status,
     workspace_root: row.workspaceRoot,
+    ...(row.memoryScope ? { memory_scope: row.memoryScope } : {}),
     config: row.config,
     created_at: row.createdAt,
   });
@@ -258,7 +259,12 @@ export function mapMessage(row: typeof messages.$inferSelect): Message {
     actor_id: row.actorId,
     kind: row.kind,
     body: moderated ? REMOVED_MESSAGE : row.body,
-    payload: moderated ? { moderation: "removed", ...(typeof payload.discussion_id === "string" ? { discussion_id: payload.discussion_id } : {}) } : payload,
+    payload: moderated
+      ? {
+          moderation: "removed",
+          ...(typeof payload.discussion_id === "string" ? { discussion_id: payload.discussion_id } : {}),
+        }
+      : payload,
     created_at: row.createdAt,
   });
 }

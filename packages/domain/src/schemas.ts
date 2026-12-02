@@ -137,6 +137,7 @@ export const AgentInstanceSchema = z.object({
   effort_profile_id: z.string().nullish(),
   status: AgentInstanceStatusSchema,
   workspace_root: z.string().nullish(),
+  memory_scope: z.string().optional(),
   config: z.record(z.string(), z.unknown()).default({}),
   created_at: z.string(),
 });

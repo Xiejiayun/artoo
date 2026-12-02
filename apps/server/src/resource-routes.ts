@@ -24,6 +24,33 @@ import { lockSchedulerConfiguration } from "./services/scheduler-configuration-f
 const WORKTREE_BASE_KEY = "worktree_workspace_base";
 const WORKTREE_FEATURE = "workspace-allocation.per-run-v1";
 
+function buildMemoryScope(projectId: string | null, instanceId: string, stamp?: string): string {
+  const suffix = stamp ? `:${stamp}` : "";
+  return projectId
+    ? `project:${projectId}:instance:${instanceId}${suffix}`
+    : `unassigned:instance:${instanceId}${suffix}`;
+}
+
+function buildIsolatedCloneWorkspace(
+  sourceRoot: string | null,
+  computerOs: string,
+  projectId: string,
+  instanceId: string,
+): string {
+  const safeProject = projectId.replace(/[^A-Za-z0-9._-]/g, "_");
+  const safeInstance = instanceId.replace(/[^A-Za-z0-9._-]/g, "_");
+  if (
+    computerOs === "windows" ||
+    computerOs === "win32" ||
+    (sourceRoot && win32.isAbsolute(sourceRoot) && !posix.isAbsolute(sourceRoot))
+  ) {
+    const base = sourceRoot || "C:\\ArtooWorkspaces";
+    return win32.join(base, ".artoo-isolated", safeProject, safeInstance);
+  }
+  const base = sourceRoot || "/var/lib/artoo/workspaces";
+  return posix.join(base, ".artoo-isolated", safeProject, safeInstance);
+}
+
 async function changeWorktreeBase(c: ServerContext, id: string, setting: WorktreeBaseConfiguration | undefined) {
   return c.db.transaction(async (tx) => {
     await lockSchedulerConfiguration(c, tx);
@@ -188,7 +215,12 @@ export function registerResourceRoutes(
           "Stop active work and confirm processes have exited before changing this instance's project",
         );
       }
-      const [updated] = await tx.update(agentInstances).set({ projectId }).where(eq(agentInstances.id, id)).returning();
+      const nextMemoryScope = buildMemoryScope(projectId, id, c.idGen.generate("ms"));
+      const [updated] = await tx
+        .update(agentInstances)
+        .set({ projectId, memoryScope: nextMemoryScope })
+        .where(eq(agentInstances.id, id))
+        .returning();
       await appendEvent(
         tx,
         buildEvent(c, {
@@ -197,11 +229,382 @@ export function registerResourceRoutes(
           actorId: c.actorUserId,
           correlationId: id,
           projectId: projectId ?? instance.projectId,
-          payload: { agent_instance_id: id, project_id: projectId, previous_project_id: instance.projectId },
+          payload: {
+            agent_instance_id: id,
+            project_id: projectId,
+            previous_project_id: instance.projectId,
+            memory_scope: nextMemoryScope,
+            previous_memory_scope: instance.memoryScope,
+          },
         }),
       );
       return { agent_instance: mapAgentInstance(updated!) };
     });
+  });
+
+  app.post("/api/v1/agent-instances/:id/claim", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
+    const { id } = request.params as { id: string };
+    const projectId = readProjectId(request.body, true);
+    if (!projectId) throw AppError.validation("project_id is required to claim an instance");
+    return c.db.transaction(async (tx) => {
+      await lockSchedulerConfiguration(c, tx);
+      const [instance] = await tx
+        .select()
+        .from(agentInstances)
+        .where(
+          and(
+            eq(agentInstances.id, id),
+            eq(agentInstances.organizationId, c.organizationId),
+            isNull(agentInstances.deletedAt),
+          ),
+        )
+        .for("update");
+      if (!instance) throw AppError.notFound("agent instance not found");
+      const [project] = await tx
+        .select()
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.organizationId, c.organizationId)));
+      if (!project) throw AppError.notFound("project not found");
+      await requireAdministrator(c, tx);
+      if (instance.projectId === projectId) return { agent_instance: mapAgentInstance(instance) };
+      if (instance.projectId !== null) {
+        throw AppError.conflict(
+          "INSTANCE_PROJECT_EXCLUSIVE: instance is exclusively bound to another project; release it or clone a new isolated instance",
+          { code: "INSTANCE_PROJECT_EXCLUSIVE", bound_project_id: instance.projectId },
+        );
+      }
+      const nextMemoryScope = buildMemoryScope(projectId, id, c.idGen.generate("ms"));
+      const [updated] = await tx
+        .update(agentInstances)
+        .set({ projectId, memoryScope: nextMemoryScope })
+        .where(eq(agentInstances.id, id))
+        .returning();
+      await appendEvent(
+        tx,
+        buildEvent(c, {
+          type: "agent_instance.claimed",
+          actorType: "user",
+          actorId: c.actorUserId,
+          correlationId: id,
+          projectId,
+          payload: { agent_instance_id: id, project_id: projectId, memory_scope: nextMemoryScope },
+        }),
+      );
+      return { agent_instance: mapAgentInstance(updated!) };
+    });
+  });
+
+  app.post("/api/v1/agent-instances/:id/release", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
+    const { id } = request.params as { id: string };
+    return c.db.transaction(async (tx) => {
+      await lockSchedulerConfiguration(c, tx);
+      const [instance] = await tx
+        .select()
+        .from(agentInstances)
+        .where(
+          and(
+            eq(agentInstances.id, id),
+            eq(agentInstances.organizationId, c.organizationId),
+            isNull(agentInstances.deletedAt),
+          ),
+        )
+        .for("update");
+      if (!instance) throw AppError.notFound("agent instance not found");
+      await requireAdministrator(c, tx);
+      const active = await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(
+            eq(runs.organizationId, c.organizationId),
+            eq(runs.agentInstanceId, id),
+            notInArray(runs.status, ["completed", "failed", "cancelled"]),
+          ),
+        );
+      const planning = await tx
+        .select({ participants: discussions.participants })
+        .from(discussions)
+        .where(
+          and(eq(discussions.organizationId, c.organizationId), inArray(discussions.status, ["running", "stopping"])),
+        );
+      if (
+        active.length ||
+        (await unconfirmedDisconnectRunIds(c, tx, { agentInstanceId: id })).length ||
+        (await unsettledStandaloneExecutions(c, tx, { agentInstanceId: id })).length ||
+        planning.some((row) =>
+          (row.participants as { agent_instance_id: string }[]).some((member) => member.agent_instance_id === id),
+        )
+      ) {
+        throw AppError.conflict("Stop active work and confirm processes have exited before releasing this instance");
+      }
+      const previousProjectId = instance.projectId;
+      const previousMemoryScope = instance.memoryScope;
+      const archivedScope = buildMemoryScope(null, id, `released_${c.idGen.generate("ms")}`);
+      const [updated] = await tx
+        .update(agentInstances)
+        .set({ projectId: null, memoryScope: archivedScope })
+        .where(eq(agentInstances.id, id))
+        .returning();
+      await appendEvent(
+        tx,
+        buildEvent(c, {
+          type: "agent_instance.released",
+          actorType: "user",
+          actorId: c.actorUserId,
+          correlationId: id,
+          projectId: previousProjectId,
+          payload: {
+            agent_instance_id: id,
+            previous_project_id: previousProjectId,
+            archived_memory_scope: previousMemoryScope,
+            memory_scope: archivedScope,
+          },
+        }),
+      );
+      return { agent_instance: mapAgentInstance(updated!) };
+    });
+  });
+
+  app.post("/api/v1/projects/:id/team/clone-instance", async (request, reply) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
+    const { id: projectId } = request.params as { id: string };
+    const input = (request.body ?? {}) as Record<string, unknown>;
+    if (typeof input.source_instance_id !== "string" || !input.source_instance_id.trim()) {
+      throw AppError.validation("source_instance_id is required");
+    }
+    const sourceInstanceId = input.source_instance_id.trim();
+    const explicitRoot = input.workspace_root;
+    if (
+      explicitRoot !== undefined &&
+      (typeof explicitRoot !== "string" ||
+        explicitRoot.includes("\0") ||
+        explicitRoot.length > 4096 ||
+        !(posix.isAbsolute(explicitRoot) || win32.isAbsolute(explicitRoot)))
+    ) {
+      throw AppError.validation("workspace_root must be an absolute path on the execution computer");
+    }
+    const result = await c.db.transaction(async (tx) => {
+      await lockSchedulerConfiguration(c, tx);
+      const [project] = await tx
+        .select()
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.organizationId, c.organizationId)));
+      if (!project) throw AppError.notFound("project not found");
+      const [source] = await tx
+        .select()
+        .from(agentInstances)
+        .where(
+          and(
+            eq(agentInstances.id, sourceInstanceId),
+            eq(agentInstances.organizationId, c.organizationId),
+            isNull(agentInstances.deletedAt),
+          ),
+        )
+        .for("share");
+      if (!source) throw AppError.notFound("source agent instance not found");
+      const [computer] = await tx
+        .select()
+        .from(computers)
+        .where(
+          and(
+            eq(computers.id, source.computerId),
+            eq(computers.organizationId, c.organizationId),
+            isNull(computers.deletedAt),
+          ),
+        )
+        .for("share");
+      if (!computer || computer.status === "disabled") throw AppError.conflict("computer is unavailable");
+      await requireAdministrator(c, tx);
+      const newId = c.idGen.generate(ID_PREFIXES.agentInstance);
+      const memoryScope = buildMemoryScope(projectId, newId, c.idGen.generate("ms"));
+      const workspaceRoot =
+        typeof explicitRoot === "string"
+          ? explicitRoot
+          : buildIsolatedCloneWorkspace(source.workspaceRoot, computer.os, projectId, newId);
+      const now = c.clock.nowIso();
+      const [created] = await tx
+        .insert(agentInstances)
+        .values({
+          id: newId,
+          organizationId: c.organizationId,
+          projectId,
+          computerId: source.computerId,
+          agentId: source.agentId,
+          runtime: source.runtime,
+          modelProfileId: source.modelProfileId,
+          effortProfileId: source.effortProfileId,
+          status: "idle",
+          workspaceRoot,
+          memoryScope,
+          config: {},
+          createdAt: now,
+        })
+        .returning();
+      await appendEvent(
+        tx,
+        buildEvent(c, {
+          type: "agent_instance.cloned",
+          actorType: "user",
+          actorId: c.actorUserId,
+          correlationId: newId,
+          projectId,
+          payload: {
+            agent_instance_id: newId,
+            source_instance_id: source.id,
+            computer_id: source.computerId,
+            agent_id: source.agentId,
+            project_id: projectId,
+            workspace_root: workspaceRoot,
+            memory_scope: memoryScope,
+          },
+        }),
+      );
+      return { agent_instance: mapAgentInstance(created!) };
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.post("/api/v1/projects/:id/team/provision", async (request, reply) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
+    const { id: projectId } = request.params as { id: string };
+    const body = (request.body ?? {}) as { members?: unknown };
+    if (!Array.isArray(body.members) || body.members.length === 0 || body.members.length > 16) {
+      throw AppError.validation("members must be a non-empty array of up to 16 entries");
+    }
+    const entries = body.members as Array<Record<string, unknown>>;
+    const result = await c.db.transaction(async (tx) => {
+      await lockSchedulerConfiguration(c, tx);
+      const [project] = await tx
+        .select()
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.organizationId, c.organizationId)));
+      if (!project) throw AppError.notFound("project not found");
+      await requireAdministrator(c, tx);
+      const createdAgents = [];
+      const createdInstances = [];
+      const now = c.clock.nowIso();
+      for (const entry of entries) {
+        if (typeof entry.computer_id !== "string" || !entry.computer_id.trim())
+          throw AppError.validation("each member requires computer_id");
+        if (typeof entry.runtime !== "string" || !entry.runtime.trim())
+          throw AppError.validation("each member requires runtime");
+        const computerId = entry.computer_id.trim();
+        const runtime = entry.runtime.trim();
+        const [computer] = await tx
+          .select()
+          .from(computers)
+          .where(
+            and(
+              eq(computers.id, computerId),
+              eq(computers.organizationId, c.organizationId),
+              isNull(computers.deletedAt),
+            ),
+          )
+          .for("share");
+        if (!computer || computer.status === "disabled")
+          throw AppError.conflict(`computer ${computerId} is unavailable`);
+        const [registered] = await tx
+          .select()
+          .from(agentRuntimes)
+          .where(
+            and(
+              eq(agentRuntimes.computerId, computerId),
+              eq(agentRuntimes.organizationId, c.organizationId),
+              eq(agentRuntimes.runtime, runtime),
+            ),
+          );
+        if (!registered || registered.status !== "available") {
+          throw AppError.conflict(`runtime ${runtime} is not available on computer ${computerId}`);
+        }
+        const existingAgentId = typeof entry.agent_id === "string" ? entry.agent_id.trim() : undefined;
+        let agentRow = existingAgentId
+          ? (
+              await tx
+                .select()
+                .from(agents)
+                .where(
+                  and(
+                    eq(agents.id, existingAgentId),
+                    eq(agents.organizationId, c.organizationId),
+                    isNull(agents.deletedAt),
+                  ),
+                )
+            )[0]
+          : undefined;
+        if (existingAgentId && !agentRow) throw AppError.notFound(`agent ${existingAgentId} not found`);
+        if (!agentRow) {
+          const displayName =
+            typeof entry.display_name === "string" && entry.display_name.trim()
+              ? entry.display_name.trim().slice(0, 160)
+              : `${runtime}-${project.name}`.slice(0, 160);
+          const kind =
+            typeof entry.kind === "string" &&
+            ["coding", "reviewer", "planner", "integrator", "qa", "memory_curator", "mock"].includes(entry.kind)
+              ? entry.kind
+              : "coding";
+          const [insertedAgent] = await tx
+            .insert(agents)
+            .values({
+              id: c.idGen.generate(ID_PREFIXES.agent),
+              organizationId: c.organizationId,
+              displayName,
+              kind,
+              status: "idle",
+              capabilities: [...new Set((registered.capabilities as string[]) ?? [])],
+              createdAt: now,
+            })
+            .returning();
+          agentRow = insertedAgent!;
+          createdAgents.push(mapAgent(agentRow));
+        }
+        const newId = c.idGen.generate(ID_PREFIXES.agentInstance);
+        const memoryScope = buildMemoryScope(projectId, newId, c.idGen.generate("ms"));
+        const workspaceRoot =
+          typeof entry.workspace_root === "string" &&
+          (posix.isAbsolute(entry.workspace_root) || win32.isAbsolute(entry.workspace_root))
+            ? entry.workspace_root
+            : buildIsolatedCloneWorkspace(project.defaultWorkspace, computer.os, projectId, newId);
+        const [insertedInstance] = await tx
+          .insert(agentInstances)
+          .values({
+            id: newId,
+            organizationId: c.organizationId,
+            projectId,
+            computerId,
+            agentId: agentRow.id,
+            runtime,
+            status: "idle",
+            workspaceRoot,
+            memoryScope,
+            config: {},
+            createdAt: now,
+          })
+          .returning();
+        createdInstances.push(mapAgentInstance(insertedInstance!));
+      }
+      await appendEvent(
+        tx,
+        buildEvent(c, {
+          type: "project.team.provisioned",
+          actorType: "user",
+          actorId: c.actorUserId,
+          correlationId: projectId,
+          projectId,
+          payload: {
+            project_id: projectId,
+            instance_ids: createdInstances.map((i) => i.id),
+          },
+        }),
+      );
+      return { agents: createdAgents, agent_instances: createdInstances };
+    });
+    return reply.status(201).send(result);
   });
 
   app.patch("/api/v1/agent-instances/:id/worktree-workspace-base", async (request) => {
@@ -354,10 +757,12 @@ export function registerResourceRoutes(
             })
             .returning()
         )[0]!;
+      const newInstanceId = c.idGen.generate(ID_PREFIXES.agentInstance);
+      const memoryScope = buildMemoryScope(projectId, newInstanceId);
       const [instance] = await tx
         .insert(agentInstances)
         .values({
-          id: c.idGen.generate(ID_PREFIXES.agentInstance),
+          id: newInstanceId,
           organizationId: c.organizationId,
           projectId,
           computerId,
@@ -365,6 +770,7 @@ export function registerResourceRoutes(
           runtime,
           status: "idle",
           workspaceRoot,
+          memoryScope,
           config: {},
           createdAt: now,
         })

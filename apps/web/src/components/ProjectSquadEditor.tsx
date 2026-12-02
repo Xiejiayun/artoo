@@ -97,9 +97,35 @@ export function ProjectSquadEditor({
   projectId: string;
   bootstrap: BootstrapResponse;
 }): React.ReactNode {
+  const api = useApi();
+  const query = useQueryClient();
   const squad = useProjectSquad(projectId, bootstrap);
   const [open, setOpen] = useState(false);
   const canManage = ["owner", "admin"].includes(bootstrap.user.role);
+  const refresh = () =>
+    Promise.all([
+      query.invalidateQueries({ queryKey: queryKeys.bootstrap }),
+      query.invalidateQueries({ queryKey: queryKeys.projectSquad(projectId) }),
+      query.invalidateQueries({ queryKey: queryKeys.projectControlView(projectId) }),
+    ]);
+  const claim = useMutation({
+    mutationFn: (instanceId: string) => api.claimAgentInstance(instanceId, projectId),
+    onSuccess: refresh,
+  });
+  const release = useMutation({
+    mutationFn: (instanceId: string) => api.releaseAgentInstance(instanceId),
+    onSuccess: refresh,
+  });
+  const clone = useMutation({
+    mutationFn: (sourceInstanceId: string) =>
+      api.cloneProjectInstance(projectId, { source_instance_id: sourceInstanceId }),
+    onSuccess: refresh,
+  });
+  const projectInstances = bootstrap.agent_instances.filter((item) => item.project_id === projectId);
+  const idleInstances = bootstrap.agent_instances.filter((item) => item.project_id == null);
+  const otherInstances = bootstrap.agent_instances.filter(
+    (item) => item.project_id != null && item.project_id !== projectId,
+  );
   return (
     <section className="cowork-squad-settings u-stack-sm" aria-label="Project logical Squad">
       <div className="action-row">
@@ -122,7 +148,61 @@ export function ProjectSquadEditor({
           ? `${squad.squad.agent_ids.length} logical Agents · ${squad.instances.length} scoped execution instances`
           : "Loading project membership…"}
       </p>
-      <ActionError error={squad.error} />
+      {projectInstances.length === 0 && (
+        <div className="cowork-empty-team-guide u-stack-sm" role="status">
+          <strong>This project starts with 0 dedicated instances.</strong>
+          <p>
+            Each Agent Instance is exclusively isolated to one project with its own workspace and memory scope. Claim an
+            idle instance or clone an isolated instance from an online machine below.
+          </p>
+        </div>
+      )}
+      {canManage && (idleInstances.length > 0 || otherInstances.length > 0 || projectInstances.length > 0) && (
+        <div className="u-stack-sm" aria-label="Dedicated instance isolation">
+          {projectInstances.map((instance) => (
+            <div key={instance.id} className="action-row">
+              <span>
+                <strong>{instance.runtime}</strong> · <code>{instance.id}</code>
+                {instance.memory_scope ? (
+                  <>
+                    {" "}
+                    · scope <code>{instance.memory_scope}</code>
+                  </>
+                ) : null}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={release.isPending}
+                onClick={() => release.mutate(instance.id)}
+              >
+                Release instance
+              </Button>
+            </div>
+          ))}
+          {idleInstances.map((instance) => (
+            <div key={instance.id} className="action-row">
+              <span>
+                Idle {instance.runtime} (<code>{instance.id}</code>)
+              </span>
+              <Button size="sm" disabled={claim.isPending} onClick={() => claim.mutate(instance.id)}>
+                Claim for project
+              </Button>
+            </div>
+          ))}
+          {otherInstances.slice(0, 3).map((instance) => (
+            <div key={instance.id} className="action-row">
+              <span>
+                Bound to another project ({instance.runtime} · <code>{instance.id}</code>)
+              </span>
+              <Button size="sm" variant="ghost" disabled={clone.isPending} onClick={() => clone.mutate(instance.id)}>
+                Clone isolated instance
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      <ActionError error={squad.error ?? claim.error ?? release.error ?? clone.error} />
       {squad.isError && (
         <Button size="sm" onClick={() => void squad.refetch()}>
           Reload project Squad
