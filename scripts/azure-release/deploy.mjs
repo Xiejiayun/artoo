@@ -36,6 +36,7 @@ import {
 } from "./policy.mjs";
 import { validateScaleConfiguration, verifyScaleConfiguration } from "./scale.mjs";
 import { IDLE_WORK_QUERY } from "./idle.mjs";
+import { databaseBackupPlan, RESTORE_ARGS, RESTORE_PRELUDE_FILE } from "./database-backup.mjs";
 
 const require = createRequire(import.meta.url);
 const { Client } = require("pg");
@@ -176,8 +177,10 @@ async function acquireLock(client) {
   }
   throw new ReleaseError("The server database ownership lock is still held; no unknown session was terminated.");
 }
-async function exportDatabase(rawDir) {
+async function exportDatabase(client, rawDir) {
   const { pg, ca } = state.runtime;
+  const { dumpArgs, restorePrelude } = await databaseBackupPlan(client);
+  writeFileSync(join(rawDir, RESTORE_PRELUDE_FILE), restorePrelude, { flag: "wx", mode: 0o600 });
   const caFile = join(privateDir, "database-ca.pem"),
     envFile = join(privateDir, "pg.env");
   writeFileSync(caFile, ca, { mode: 0o600 });
@@ -214,11 +217,7 @@ async function exportDatabase(rawDir) {
     `type=bind,source=${caFile},target=/run/artoo-ca.pem,readonly`,
     state.postgresImage,
     "pg_dump",
-    "--format=custom",
-    "--no-owner",
-    "--no-acl",
-    "--schema=public",
-    "--schema=artoo_meta",
+    ...dumpArgs,
   ];
   const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
   child.stderr.resume();
@@ -252,7 +251,7 @@ async function verifyDatabaseRestore(rawDir) {
     let ready = false;
     for (let i = 0; i < 30; i++) {
       try {
-        await command("docker", ["exec", name, "pg_isready", "-U", "postgres"], {
+        await command("docker", ["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
           label: "Restore database readiness",
           timeout: 5000,
         });
@@ -263,23 +262,28 @@ async function verifyDatabaseRestore(rawDir) {
       }
     }
     check(ready, "Isolated restore database did not become ready.");
-    const child = spawn(
+    await command(
       "docker",
       [
         "exec",
         "--interactive",
         name,
-        "pg_restore",
-        "--exit-on-error",
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-acl",
+        "psql",
+        "-X",
         "-U",
         "postgres",
         "-d",
         "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-f",
+        "-",
       ],
+      { input: readFileSync(join(rawDir, RESTORE_PRELUDE_FILE)), label: "Restore extension namespace" },
+    );
+    const child = spawn(
+      "docker",
+      ["exec", "--interactive", name, "pg_restore", ...RESTORE_ARGS, "-U", "postgres", "-d", "postgres"],
       { stdio: ["pipe", "pipe", "pipe"] },
     );
     child.stdout.resume();
@@ -458,7 +462,7 @@ async function prepare() {
       JSON.stringify({ app: snapshot, secrets, source_sha: target.source, previous_image: previousImage }, null, 2),
       { mode: 0o600 },
     );
-    const database = await exportDatabase(raw),
+    const database = await exportDatabase(client, raw),
       objects = await exportObjects(client, raw);
     const restore = await verifyDatabaseRestore(raw);
     const archive = join(privateDir, "backup.tar.gz");

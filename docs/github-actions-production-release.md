@@ -121,9 +121,11 @@ the workflow reads them in memory and into a runner-private directory only.
 5. Before any new migration, it moves to Multiple revision mode, stops the old
    revision, waits for all replicas and database ownership to drain, and holds
    the advisory lock while backing up. It exports `public` and `artoo_meta`,
-   all private bucket objects, and the previous configuration/secrets. A fresh
-   PostgreSQL 17 container with no network or host ports performs an actual
-   restore rehearsal; the restored migration journal must match. Preparation
+   all private bucket objects, and the previous configuration/secrets. The dump
+   includes `pg_trgm` when the source has it. If the extension uses a separate
+   schema, the backup also contains the SQL to create that namespace. A fresh
+   PostgreSQL 17 container with no network or host ports applies the archived
+   SQL, restores the dump and checks the ordered migration journal. Preparation
    checks the source PostgreSQL major version and pins both dump and restore to
    the same resolved tool-image digest, recorded with the source server version.
 6. The backup is encrypted with AES-256-GCM, then decrypted in a verification
@@ -162,9 +164,9 @@ A cancelled/timed-out runner can leave maintenance active: inspect revision
 activity and the database lock before resuming; never terminate an unknown
 database session to force deployment.
 
-The encrypted artifact contains `database.dump`, `configuration.json` and
-`objects.json` plus numbered object files. `configuration.json` contains
-production secrets. To recover locally, use a private directory, put the
+The encrypted artifact contains `database.dump`, `database-restore-prelude.sql`,
+`configuration.json` and `objects.json` plus numbered object files.
+`configuration.json` contains production secrets. To recover locally, use a private directory, put the
 retained key in the process environment without printing it, and run:
 
 ```text
@@ -173,9 +175,20 @@ node scripts/azure-release/decrypt-backup.mjs <downloaded-artifact-directory> <n
 
 The helper verifies ciphertext and authenticated plaintext checksums and will
 not overwrite an existing destination. Extract only into a new private
-directory. Restore the database with PostgreSQL 17 clients, restore each object
-under its original key from `objects.json`, apply the private-schema access
-prerequisite, and verify login, ownership, artifacts and a paired node against
+directory. Set the PostgreSQL 17 clients' connection environment to the approved
+separate empty target database. From the extracted directory, run the archived
+namespace setup followed by the same restore used in the rehearsal.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --dbname="${PGDATABASE:?Set PGDATABASE to the approved empty database}" -f database-restore-prelude.sql && \
+  pg_restore --exit-on-error --clean --if-exists --no-owner --no-acl --dbname="$PGDATABASE" database.dump
+```
+
+The prelude can be empty. For an older archive without this file, inspect its
+schema and extension requirements and verify restoration in an empty database
+before switching production. Restore each object under its original key from
+`objects.json`, apply the private-schema access prerequisite, and verify
+login, ownership, artifacts and a paired node against
 the recovered environment before switching production. The workflow's isolated
 database rehearsal does not prove a full Supabase/Google disaster recovery.
 
