@@ -229,9 +229,11 @@ Require no OOM kills or unexpected restarts and enough memory headroom for the
 observed peaks. Increase to 0.5 vCPU / 1 GiB if that acceptance fails, then repeat
 the checks and recalculate cost before enabling normal use.
 
-For backups, stop writes and export `public` **and `artoo_meta`** using a suitable
-`pg_dump` version over the Session pooler. Separately export every object from
-the private bucket and preserve its content-addressed key. Store database dump,
+For production backups, follow the [Web portal release and recovery procedure](github-actions-production-release.md#failure-and-recovery).
+Stop writes and export `public` **and `artoo_meta`** over the Session pooler.
+The release procedure includes `pg_trgm` when present and archives any SQL
+needed to create its namespace before restoring the PostgreSQL dump. Separately
+export every object from the private bucket and preserve its content-addressed key. Store database dump,
 bucket contents, image digest, configuration and checksum manifest together in
 encrypted storage outside the container and Supabase project. Verify restore
 into a separate empty project and private bucket, apply the schema-access

@@ -36,6 +36,12 @@ jobs:
       - run: npm ci
       - name: Production release gate, backup encryption and recovery contracts
         run: node --test scripts/azure-release/*.test.mjs
+      - name: Restore scoped release backups on clean PostgreSQL 17 databases
+        env:
+          ARTOO_POSTGRES_TEST_ADMIN_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/postgres
+          ARTOO_POSTGRES_TEST_ISOLATED: '1'
+          ARTOO_POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node --test scripts/azure-release/database-backup.integration.mjs
       - run: npm run build:preview
       - name: Real PostgreSQL migrations, transactions, ownership and disconnect fencing
         env:
