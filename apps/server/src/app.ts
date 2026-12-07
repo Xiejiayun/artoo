@@ -1,11 +1,12 @@
 import websocket from "@fastify/websocket";
-import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import { requestSchedulerRunStop } from "./services/scheduler-run-service.js";
 import { registerTeamResourceRoutes } from "./team-resource-routes.js";
 
 import {
   AgentHistoryEventsQuerySchema,
   AgentHistoryQuerySchema,
+  RECOMMENDED_TEAM_PRESETS_V1,
   SendMessageRequestSchema,
   SingleTurnTextRuntimeIdSchema,
   apiError,
@@ -23,6 +24,7 @@ import { registerApiAuthGuard, registerAuthRoutes, requestContext } from "./auth
 import { registerChannelRoutes } from "./channel-routes.js";
 import { type ClaimLimiter, DEFAULT_CLAIM_LIMIT, createClaimLimiter } from "./claim-rate-limit.js";
 import { registerCollaborationRoutes } from "./collaboration-routes.js";
+import { isMvpMode } from "./config/mvp-mode.js";
 import { type ArtifactStorageOptions, resolveArtifactStore } from "./content-addressed-blob.js";
 import { registerContentModerationRoutes } from "./content-moderation-routes.js";
 import { registerControlViewRoutes } from "./control-view-routes.js";
@@ -72,6 +74,12 @@ import { registerSourceLifecycleWsRoute } from "./ws/source-lifecycle-ws.js";
 import { type WsHub, createWsHub } from "./ws/ws-hub.js";
 
 export interface BuildAppOptions extends ArtifactStorageOptions {
+  /** Structured Fastify/Pino logger config. Defaults to `false` for clean test output. */
+  logger?: FastifyServerOptions["logger"];
+  /** When true, skips non-MVP background DB polling workers and disables stubbed delivery/deployment-gate routes. */
+  mvpMode?: boolean;
+  /** Override NODE_ENV === "production" check for 500 error sanitization (useful in tests). */
+  sanitizeInternalErrors?: boolean;
   assistantDispatcher?: boolean;
   /** Production startup invalidates stale persisted presence before listening. */
   resetPresenceOnStart?: boolean;
@@ -110,7 +118,12 @@ export interface DesktopCorsOptions {
  */
 export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): FastifyInstance {
   const artifactStore = resolveArtifactStore(options);
-  const app = Fastify({ logger: false, trustProxy: options.trustedProxies?.length ? options.trustedProxies : false });
+  const mvpMode = options.mvpMode ?? isMvpMode();
+  const sanitizeInternalErrors = options.sanitizeInternalErrors ?? process.env.NODE_ENV === "production";
+  const app = Fastify({
+    logger: options.logger ?? false,
+    trustProxy: options.trustedProxies?.length ? options.trustedProxies : false,
+  });
   if (ctx.schedulerRollout) {
     let projectionMonitor: ReturnType<typeof startSchedulerProjectionMonitor> | undefined;
     app.addHook("onReady", async () => {
@@ -122,7 +135,8 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
       await projectionMonitor?.stop();
     });
   }
-  if (options.budgetMonitorIntervalMs !== false) {
+  const budgetMonitorEnabled = options.budgetMonitorIntervalMs !== false && !mvpMode;
+  if (budgetMonitorEnabled) {
     let budgetMonitor: ReturnType<typeof startGoalBudgetMonitor> | undefined;
     app.addHook("onReady", async () => {
       budgetMonitor = startGoalBudgetMonitor(ctx, {
@@ -141,7 +155,8 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
     sourceLifecycle.close();
   });
   wireNodeDispatch(ctx, nodeRegistry, options, artifactStore);
-  registerProductReleaseRoutes(app, ctx, options.assistantDispatcher !== false);
+  const nonMvpPollersEnabled = !mvpMode && options.assistantDispatcher !== false;
+  registerProductReleaseRoutes(app, ctx, nonMvpPollersEnabled);
   registerApplicationPublicationRoutes(app, ctx);
   // Recover from durable run rows before accepting new client/node connections.
   const graceWindow =
@@ -211,15 +226,20 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
   registerAiDataSharingRoutes(app, ctx, stopProcess);
   registerAssistantRoutes(app, ctx, { enabled: options.assistantDispatcher, stopProcess });
   registerChannelRoutes(app, ctx);
-  registerDiscussionRoutes(app, ctx, { enabled: options.assistantDispatcher, stopProcess });
-  registerGoalAutomationRoutes(app, ctx, { enabled: options.assistantDispatcher, stopProcess });
+  registerDiscussionRoutes(app, ctx, { enabled: nonMvpPollersEnabled, stopProcess });
+  registerGoalAutomationRoutes(app, ctx, { enabled: nonMvpPollersEnabled, stopProcess });
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof AppError) {
       void reply.status(err.httpStatus).send(err.toEnvelope());
       return;
     }
-    const message = err instanceof Error ? err.message : "internal error";
+    req.log.error({ err }, "unhandled_request_error");
+    const message = sanitizeInternalErrors
+      ? "internal server error"
+      : err instanceof Error
+        ? err.message
+        : "internal server error";
     void reply.status(500).send(apiError("internal_error", message));
   });
 
@@ -245,14 +265,21 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
   app.get("/api/v1/bootstrap", async (req) =>
     taskService.bootstrap(rc(req), (id) => nodeRegistry.get(id) !== undefined),
   );
+  app.get("/api/v1/team-presets", async () => ({
+    presets: RECOMMENDED_TEAM_PRESETS_V1,
+  }));
   registerProjectRoutes(app, ctx);
   registerProjectGovernanceRoutes(app, ctx);
   registerIdeaRoutes(app, ctx);
   registerWorkspaceHandoffRoutes(app, ctx);
   registerRunEpochRoutes(app, ctx);
   registerRequirementVerificationRoutes(app, ctx);
-  registerDeliveryRoutes(app, ctx);
-  registerDeploymentGateRoutes(app, ctx);
+  if (mvpMode) {
+    registerMvpDisabledDeliveryRoutes(app);
+  } else {
+    registerDeliveryRoutes(app, ctx);
+    registerDeploymentGateRoutes(app, ctx);
+  }
   registerTeamResourceRoutes(app, ctx);
   registerSchedulerModelRoutes(app, ctx);
   registerResourceRoutes(app, ctx, (computerId, deviceIds) => {
@@ -456,6 +483,28 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
   registerWebStatic(app, options.webDistDir);
 
   return app;
+}
+
+function registerMvpDisabledDeliveryRoutes(app: FastifyInstance): void {
+  const unavailable = async (_req: FastifyRequest, reply: import("fastify").FastifyReply) =>
+    reply
+      .status(501)
+      .send(apiError("invalid_state", "Delivery and live deployment gate endpoints are disabled in MVP mode"));
+  app.get("/api/v1/projects/:id/deliveries", unavailable);
+  app.post("/api/v1/projects/:id/deliveries", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/sync-ci", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/confirm-merge", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/rollback", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/publish-release", unavailable);
+  app.get("/api/v1/projects/:id/deliveries/:deliveryId/audit-bundle", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/pre-merge-gate", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/execute-deploy-on-merge", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/post-merge-gate", unavailable);
+  app.post("/api/v1/projects/:id/deliveries/:deliveryId/trigger-post-merge-deploy", unavailable);
+  app.get("/api/v1/projects/:id/live-deployments", unavailable);
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/probe", unavailable);
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/business-acceptance", unavailable);
+  app.post("/api/v1/projects/:id/live-deployments/:deploymentId/rollback", unavailable);
 }
 
 function registerDesktopCors(app: FastifyInstance, options: DesktopCorsOptions): void {

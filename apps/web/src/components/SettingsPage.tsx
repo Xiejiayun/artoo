@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { FolderKanban, Laptop, Link2, Monitor, Smartphone } from "lucide-react";
 import type { DevicePlatform } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
+import { useMvpMode } from "../app/featureFlags.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs } from "../app/RealtimeContext.js";
 import { useProject } from "../app/useProject.js";
@@ -24,6 +25,7 @@ import "../ui/settings.css";
 
 export function SettingsPage(): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const query = useQueryClient();
   const navigate = useNavigate();
   const { bootstrap, project, setSelectedProjectId } = useProject();
@@ -78,14 +80,14 @@ export function SettingsPage(): React.ReactNode {
       </header>
       <ActionError error={bootstrap.error} />
       <AIDataSharingSettings />
-      <MyContentReports />
-      {canManage && <ContentManagementSettings />}
+      {!mvpMode && <MyContentReports />}
+      {!mvpMode && canManage && <ContentManagementSettings />}
       <nav className="settings-sections" aria-label="Settings sections">
         <button type="button" onClick={() => document.getElementById("project-settings")?.scrollIntoView()}>
           <FolderKanban size={16} />
           Project
         </button>
-        {window.artooDesktop?.getConnection && (
+        {!mvpMode && window.artooDesktop?.getConnection && (
           <button type="button" onClick={() => document.getElementById("desktop-settings")?.scrollIntoView()}>
             <Monitor size={16} />
             This computer
@@ -130,22 +132,26 @@ export function SettingsPage(): React.ReactNode {
           {bootstrap.isLoading && <LoadingView label="Loading project settings…" shape="form" />}
         </div>
       </section>
-      {project && <SchedulerBaseline key={project.id} projectId={project.id} />}
+      {!mvpMode && project && <SchedulerBaseline key={project.id} projectId={project.id} />}
       {project && bootstrap.data && (
         <section className="settings-section">
           <div className="settings-section__body u-stack">
             <ProjectSquadEditor key={project.id} projectId={project.id} bootstrap={bootstrap.data} />
-            <ProjectGovernanceEditor key={`gov:${project.id}`} projectId={project.id} bootstrap={bootstrap.data} />
-            <SchedulingPolicyEditor
-              key={`policy:${project.id}`}
-              kind="project"
-              id={project.id}
-              bootstrap={bootstrap.data}
-            />
+            {!mvpMode && (
+              <ProjectGovernanceEditor key={`gov:${project.id}`} projectId={project.id} bootstrap={bootstrap.data} />
+            )}
+            {!mvpMode && (
+              <SchedulingPolicyEditor
+                key={`policy:${project.id}`}
+                kind="project"
+                id={project.id}
+                bootstrap={bootstrap.data}
+              />
+            )}
           </div>
         </section>
       )}
-      {window.artooDesktop?.getConnection && <DesktopSettings />}
+      {!mvpMode && window.artooDesktop?.getConnection && <DesktopSettings />}
       <section id="pairing-settings" className="settings-section" aria-label="Device pairing">
         <header className="settings-section__heading">
           <div>
@@ -155,52 +161,55 @@ export function SettingsPage(): React.ReactNode {
           <Link2 size={20} aria-hidden="true" />
         </header>
         <div className="settings-section__body u-stack">
-          <p>Connect a computer with one command, then choose an existing Agent to create an instance.</p>
+          <p>
+            Connect a Windows x64 computer with one command, then configure Agents or provision a recommended team
+            preset.
+          </p>
           <div className="action-row">
             <Button variant="primary" onClick={() => setConnecting(true)}>
               Connect Local Node
             </Button>
             <Button onClick={() => navigate("/computers")}>Manage machines & agents</Button>
           </div>
-          <details className="resource-details">
-            <summary>Pair a desktop or mobile app</summary>
-            <p>
-              Generate a single-use code and enter it in your ARTOO app. Keep the code private; teammates should
-              generate their own.
-            </p>
-            <div className="pairing-controls">
-              <Select
-                label="Device platform"
-                value={platform}
-                onChange={(event) => {
-                  setPlatform(event.target.value as DevicePlatform);
-                  pairing.reset();
-                }}
-              >
-                <option value="windows">Windows</option>
-                <option value="linux">Linux</option>
-                <option value="macos">macOS</option>
-              </Select>
-              <Button variant="primary" loading={pairing.isPending} onClick={() => pairing.mutate()}>
-                Generate pairing code
-              </Button>
-            </div>
-            <ActionError error={pairing.error} />
-            {pairing.data && (
-              <div className="pairing-result">
-                <p>
-                  {"Pairing code: "}
-                  <output aria-label="Pairing code" className="t-mono">
-                    {pairing.data.code}
-                  </output>
-                </p>
-                <p>Expires {new Date(pairing.data.pairing.expires_at).toLocaleString()}. Keep the code private.</p>
-                <Button size="sm" onClick={() => pairing.reset()}>
-                  Hide code
+          {!mvpMode && (
+            <details className="resource-details">
+              <summary>Pair a desktop or mobile app</summary>
+              <p>
+                Generate a single-use code and enter it in your ARTOO app. Keep the code private; teammates should
+                generate their own.
+              </p>
+              <div className="pairing-controls">
+                <Select
+                  label="Device platform"
+                  value={platform}
+                  onChange={(event) => {
+                    setPlatform(event.target.value as DevicePlatform);
+                    pairing.reset();
+                  }}
+                >
+                  <option value="windows">Windows (x64)</option>
+                </Select>
+                <Button variant="primary" loading={pairing.isPending} onClick={() => pairing.mutate()}>
+                  Generate pairing code
                 </Button>
               </div>
-            )}
-          </details>
+              <ActionError error={pairing.error} />
+              {pairing.data && (
+                <div className="pairing-result">
+                  <p>
+                    {"Pairing code: "}
+                    <output aria-label="Pairing code" className="t-mono">
+                      {pairing.data.code}
+                    </output>
+                  </p>
+                  <p>Expires {new Date(pairing.data.pairing.expires_at).toLocaleString()}. Keep the code private.</p>
+                  <Button size="sm" onClick={() => pairing.reset()}>
+                    Hide code
+                  </Button>
+                </div>
+              )}
+            </details>
+          )}
         </div>
       </section>
       <section id="device-settings" className="settings-section" aria-label="Devices">
@@ -345,6 +354,7 @@ export function SettingsPage(): React.ReactNode {
       <ConnectNodeDialog
         open={connecting}
         onClose={() => setConnecting(false)}
+        onSetupTeam={() => navigate("/agents")}
         onCreateInstance={(id) => navigate(`/computers?create=${encodeURIComponent(id)}`)}
         onViewMachines={() => navigate("/computers")}
       />

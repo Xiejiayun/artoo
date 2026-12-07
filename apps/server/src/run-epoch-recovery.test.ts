@@ -1,4 +1,4 @@
-import { agentInstances, agentRuntimes, agents, computers, runs } from "@artoo/db";
+import { agentInstances, agentRuntimes, agents, computers, runs, users } from "@artoo/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildTestServer, type TestServer } from "./test-support.js";
@@ -182,5 +182,57 @@ describe("disconnect, emergency stop, epoch fencing, and safe failover recovery 
     });
     expect(staleHb2.statusCode).toBe(409);
     expect(staleHb2.json().error.message).toContain("STALE_EPOCH_FENCED");
+  });
+
+  it("enforces administrator RBAC (403 for member, allowed for owner/admin) on all run-epoch routes", async () => {
+    const { runId, epoch } = await startRunOnA();
+    await server.db.db.insert(users).values({
+      id: "user_non_admin_member",
+      organizationId: "org_default",
+      displayName: "Regular Member",
+      email: "member-epoch@example.com",
+      role: "member",
+      createdAt: server.ctx.clock.nowIso(),
+    });
+    const prevActor = server.ctx.actorUserId;
+    try {
+      server.ctx.actorUserId = "user_non_admin_member";
+      const leaseRes = await server.app.inject({
+        method: "POST",
+        url: `/api/v1/runs/${runId}/epoch-lease`,
+        payload: { ttl_ms: 30_000 },
+      });
+      expect(leaseRes.statusCode).toBe(403);
+
+      const hbRes = await server.app.inject({
+        method: "POST",
+        url: `/api/v1/runs/${runId}/epoch-heartbeat`,
+        payload: { epoch },
+      });
+      expect(hbRes.statusCode).toBe(403);
+
+      const stopRes = await server.app.inject({
+        method: "POST",
+        url: `/api/v1/runs/${runId}/emergency-stop`,
+      });
+      expect(stopRes.statusCode).toBe(403);
+
+      const closeRes = await server.app.inject({
+        method: "POST",
+        url: `/api/v1/runs/${runId}/confirm-closure`,
+        payload: { epoch, process_tree_gone: true, remaining_pids: 0 },
+      });
+      expect(closeRes.statusCode).toBe(403);
+    } finally {
+      server.ctx.actorUserId = prevActor;
+    }
+
+    // Owner succeeds on the same routes.
+    const ownerHb = await server.app.inject({
+      method: "POST",
+      url: `/api/v1/runs/${runId}/epoch-heartbeat`,
+      payload: { epoch },
+    });
+    expect(ownerHb.statusCode).toBe(200);
   });
 });

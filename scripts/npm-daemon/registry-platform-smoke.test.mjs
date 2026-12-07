@@ -40,23 +40,23 @@ test("Windows qualification validates the current package platform contract with
     type: "module",
     bin: { artood: "bin/artood.mjs" },
     engines: { node: ">=24.0.0" },
-    os: ["win32", "linux", "darwin"],
-    cpu: ["x64", "arm64"],
+    os: ["win32"],
+    cpu: ["x64"],
     publishConfig: { access: "public", registry: "https://registry.npmjs.org/" },
     artoo: {
       format: "artoo.npm-daemon.v1",
       runtimeManifestSha256: `sha256:${"a".repeat(64)}`,
-      platforms: ["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"],
+      platforms: ["win32-x64"],
     },
   };
   const options = { name: releaseName, version: releaseVersion };
   validatePackageMetadata(metadata, options);
   for (const change of [
-    { os: ["win32"] },
-    { cpu: ["x64"] },
+    { os: ["win32", "linux", "darwin"] },
+    { cpu: ["x64", "arm64"] },
     { scripts: { postinstall: "unexpected" } },
     { artoo: { ...metadata.artoo, platforms: [...metadata.artoo.platforms, "win32-arm64"] } },
-    { artoo: { ...metadata.artoo, platforms: ["win32-x64"] } },
+    { artoo: { ...metadata.artoo, platforms: ["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"] } },
   ])
     assert.throws(() => validatePackageMetadata({ ...metadata, ...change }, options));
 });

@@ -214,6 +214,10 @@ export function validateConnection(connection) {
   const token = (value) =>
     typeof value === "string" && value.length >= 16 && value.length <= 4096 && !/[\s\u0000-\u001f]/u.test(value);
   const id = (value) => typeof value === "string" && /^[A-Za-z0-9._:-]{1,256}$/u.test(value);
+  const optionalBinary = (value) =>
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && isAbsolute(value) && !/[\u0000-\u001f\u007f]/u.test(value));
   if (
     !plainObject(connection) ||
     connection.version !== 1 ||
@@ -226,9 +230,14 @@ export function validateConnection(connection) {
     !connection.roots.length ||
     connection.roots.some((root) => typeof root !== "string" || !isAbsolute(root) || /[,;\u0000-\u001f]/u.test(root)) ||
     !Array.isArray(connection.runtimes) ||
-    connection.runtimes.some((runtime) => !["codex", "claude-code"].includes(runtime)) ||
+    connection.runtimes.some((runtime) => !["codex", "claude-code", "copilot", "agy"].includes(runtime)) ||
     (connection.codexBinary !== null &&
-      (typeof connection.codexBinary !== "string" || !isAbsolute(connection.codexBinary)))
+      (typeof connection.codexBinary !== "string" ||
+        !isAbsolute(connection.codexBinary) ||
+        /[\u0000-\u001f\u007f]/u.test(connection.codexBinary))) ||
+    !optionalBinary(connection.claudeBinary) ||
+    !optionalBinary(connection.copilotBinary) ||
+    !optionalBinary(connection.agyBinary)
   )
     throw Error("Saved Artoo connection is invalid. No connection was attempted.");
   return connection;
@@ -253,8 +262,8 @@ export function prepareWorkspace(path, state, packageDirectory) {
 export const CONTROLLED_CLI_CATALOG = Object.freeze([
   Object.freeze({ id: "codex", displayName: "Codex", command: "codex", kind: "existing" }),
   Object.freeze({ id: "claude-code", displayName: "Claude Code", command: "claude", kind: "existing" }),
-  Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "single_turn" }),
-  Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "single_turn" }),
+  Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "existing" }),
+  Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "existing" }),
   Object.freeze({ id: "gemini", displayName: "Gemini CLI", command: "gemini", kind: "unsupported" }),
   Object.freeze({ id: "opencode", displayName: "OpenCode", command: "opencode", kind: "unsupported" }),
   Object.freeze({ id: "cursor", displayName: "Cursor CLI", command: "cursor", kind: "unsupported" }),
@@ -353,6 +362,12 @@ export function inspectCliEntrypoint(command, env = process.env, { binaryOverrid
   for (const directory of paths) {
     for (const extension of extensions) {
       const match = checkCandidate(join(directory, command + extension), extension);
+      if (match) return match;
+    }
+  }
+  if (platform === "win32") {
+    for (const candidate of knownWindowsCliCandidates(command, env)) {
+      const match = checkCandidate(candidate, ".exe");
       if (match) return match;
     }
   }
@@ -493,31 +508,68 @@ export function discoverCliCatalog(env = process.env, options = {}) {
   });
 }
 
+function knownWindowsCliCandidates(command, env) {
+  const localAppData = Object.entries(env).find(([key]) => key.toLowerCase() === "localappdata")?.[1];
+  if (!localAppData || !isAbsolute(localAppData)) return [];
+  switch (command) {
+    case "codex":
+      return [join(localAppData, "Programs", "OpenAI", "Codex", "bin", "codex.exe")];
+    case "copilot":
+      return [join(localAppData, "GitHubCopilotCLI", "copilot.exe")];
+    case "agy":
+      return [join(localAppData, "agy", "bin", "agy.exe")];
+    default:
+      return [];
+  }
+}
+
 export function discoverRuntimes(env = process.env) {
   const paths =
     Object.entries(env)
       .find(([key]) => key.toLowerCase() === "path")?.[1]
       ?.split(delimiter)
       .filter(isAbsolute) ?? [];
+  const checkFile = (path, extension) => {
+    try {
+      if (!lstatSync(path).isFile() && !lstatSync(path).isSymbolicLink()) return null;
+      accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+      if (extension === ".cmd" && !/["']%dp0%[\\/]([^"'\r\n]+\.(?:c?js|mjs))["']/i.test(readFileSync(path, "utf8")))
+        return null;
+      return realpathSync(path);
+    } catch {
+      return null;
+    }
+  };
   const find = (name) => {
     for (const directory of paths)
       for (const extension of process.platform === "win32" ? [".exe", ".cmd", ""] : [""]) {
-        const path = join(directory, name + extension);
-        try {
-          if (!lstatSync(path).isFile() && !lstatSync(path).isSymbolicLink()) continue;
-          accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
-          if (extension === ".cmd" && !/["']%dp0%[\\/]([^"'\r\n]+\.(?:c?js|mjs))["']/i.test(readFileSync(path, "utf8")))
-            continue;
-          return realpathSync(path);
-        } catch {
-          /* Continue across missing PATH entries. */
-        }
+        const match = checkFile(join(directory, name + extension), extension);
+        if (match) return match;
       }
+    if (process.platform === "win32") {
+      for (const candidate of knownWindowsCliCandidates(name, env)) {
+        const match = checkFile(candidate, ".exe");
+        if (match) return match;
+      }
+    }
     return null;
   };
   const codexBinary = find("codex"),
-    claudeBinary = find("claude");
-  return { codexBinary, runtimes: [...(codexBinary ? ["codex"] : []), ...(claudeBinary ? ["claude-code"] : [])] };
+    claudeBinary = find("claude"),
+    copilotBinary = find("copilot"),
+    agyBinary = find("agy");
+  return {
+    codexBinary,
+    ...(claudeBinary ? { claudeBinary } : {}),
+    ...(copilotBinary ? { copilotBinary } : {}),
+    ...(agyBinary ? { agyBinary } : {}),
+    runtimes: [
+      ...(codexBinary ? ["codex"] : []),
+      ...(claudeBinary ? ["claude-code"] : []),
+      ...(copilotBinary ? ["copilot"] : []),
+      ...(agyBinary ? ["agy"] : []),
+    ],
+  };
 }
 
 export function connectionEnvironment(connection, base = process.env) {
@@ -532,5 +584,8 @@ export function connectionEnvironment(connection, base = process.env) {
     ARTOO_ALLOWED_ROOTS: connection.roots.join(";"),
     ARTOO_RUNTIMES: connection.runtimes.length ? connection.runtimes.join(",") : "none",
     ...(connection.codexBinary ? { ARTOO_CODEX_BINARY: connection.codexBinary } : {}),
+    ...(connection.claudeBinary ? { ARTOO_CLAUDE_BINARY: connection.claudeBinary } : {}),
+    ...(connection.copilotBinary ? { ARTOO_COPILOT_BINARY: connection.copilotBinary } : {}),
+    ...(connection.agyBinary ? { ARTOO_AGY_BINARY: connection.agyBinary } : {}),
   };
 }

@@ -1,7 +1,9 @@
 import type { Run } from "@artoo/domain";
 import { memo, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 
-import { Button, RunStatusBadge } from "../ui/index.js";
+import { formatExecutionSummary, runExecutionConfig } from "../app/agentPresets.js";
+import { Badge, Button, RunStatusBadge } from "../ui/index.js";
 import { WorkspaceRetention, type RetentionComputer } from "./WorkspaceRetention.js";
 
 export const RUN_TIMELINE_PAGE_SIZE = 20;
@@ -16,43 +18,57 @@ export interface RunTimelineProps {
 
 const EMPTY_OUTPUT: string[] = [];
 
-const RunEntry = memo(function RunEntry({
-  run,
-  output,
-  renderUsage,
-  computers,
-}: {
-  run: Run;
-  output: readonly string[];
-  renderUsage?: (run: Run) => React.ReactNode;
-  computers?: readonly RetentionComputer[];
-}): React.ReactNode {
-  const failed = run.failure_reason !== null && run.failure_reason !== undefined;
-  return (
-    <li className="run-entry" data-status={run.status} data-run-id={run.id} aria-label={`Run ${run.id}`}>
-      <header className="run-header">
-        <span className="run-label">Run</span>
-        <RunStatusBadge status={run.status} />
-      </header>
-      <code className="run-id">{run.id}</code>
-      <time className="t-subtle" dateTime={run.created_at} title={run.created_at}>{new Date(run.created_at).toLocaleString()}</time>
-      {failed ? <p className="run-failure">{run.failure_reason}</p> : null}
-      <WorkspaceRetention run={run} computers={computers} />
-      {renderUsage?.(run)}
-      {output.length > 0 ? (
-        <details className="run-output">
-          <summary>{output.length} output lines</summary>
-          <pre>{output.join("\n")}</pre>
-        </details>
-      ) : null}
-    </li>
-  );
-}, (prev, next) =>
-  prev.run === next.run &&
-  prev.renderUsage === next.renderUsage &&
-  prev.computers === next.computers &&
-  prev.output.length === next.output.length &&
-  prev.output.every((line, index) => line === next.output[index]),
+const RunEntry = memo(
+  function RunEntry({
+    run,
+    output,
+    renderUsage,
+    computers,
+  }: {
+    run: Run;
+    output: readonly string[];
+    renderUsage?: (run: Run) => React.ReactNode;
+    computers?: readonly RetentionComputer[];
+  }): React.ReactNode {
+    const failed = run.failure_reason !== null && run.failure_reason !== undefined;
+    const execConfig = runExecutionConfig(run);
+    return (
+      <li className="run-entry" data-status={run.status} data-run-id={run.id} aria-label={`Run ${run.id}`}>
+        <header className="run-header">
+          <span className="run-label">Run</span>
+          <RunStatusBadge status={run.status} />
+        </header>
+        <div className="action-row">
+          <code className="run-id">{run.id}</code>
+          <Badge>{formatExecutionSummary(run.runtime_id, execConfig)}</Badge>
+          <Link
+            className="os-secondary-link"
+            to={`/runs?task=${encodeURIComponent(run.task_id)}&run=${encodeURIComponent(run.id)}`}
+          >
+            Open live console
+          </Link>
+        </div>
+        <time className="t-subtle" dateTime={run.created_at} title={run.created_at}>
+          {new Date(run.created_at).toLocaleString()}
+        </time>
+        {failed ? <p className="run-failure">{run.failure_reason}</p> : null}
+        <WorkspaceRetention run={run} computers={computers} />
+        {renderUsage?.(run)}
+        {output.length > 0 ? (
+          <details className="run-output">
+            <summary>{output.length} output lines</summary>
+            <pre>{output.join("\n")}</pre>
+          </details>
+        ) : null}
+      </li>
+    );
+  },
+  (prev, next) =>
+    prev.run === next.run &&
+    prev.renderUsage === next.renderUsage &&
+    prev.computers === next.computers &&
+    prev.output.length === next.output.length &&
+    prev.output.every((line, index) => line === next.output[index]),
 );
 
 /**

@@ -9,7 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createAdapterRegistry } from "./adapter-registry.js";
 import { createNodeClient } from "./node-client.js";
-import { claudeCodeRuntime, codexRuntime } from "./runtimes.js";
+import { agyRuntime, claudeCodeRuntime, codexRuntime, copilotRuntime } from "./runtimes.js";
+import { renderContextPack } from "./process-adapter-context.js";
 import * as processAdapter from "./process-adapter.js";
 import type { PreparedProductBootstrapGit } from "./product-bootstrap-git.js";
 import { PRODUCT_VERIFICATION_LIFECYCLE_GUIDANCE } from "@artoo/domain";
@@ -325,6 +326,255 @@ describe("runtime presets", () => {
       const runEvents = received.filter(isRunEvent);
       expect(runEvents.some((e) => e.event.type === "artifact.created")).toBe(true);
       expect(runEvents.at(-1)?.event).toMatchObject({ type: "run.lifecycle", payload: { phase: "completed" } });
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("declares copilot and agy Tier-2 presets with matching baseline capabilities and verified CLI flags", () => {
+    const create = vi.spyOn(processAdapter, "createProcessAdapter");
+    try {
+      const copilot = copilotRuntime({ allowedRoots: ["/ws"], copilot: { binaryPath: "C:\\Tools\\copilot.exe" } });
+      const agy = agyRuntime({ allowedRoots: ["/ws"], agy: { binaryPath: "C:\\Tools\\agy.exe" } });
+
+      expect(copilot.runtime).toBe("copilot");
+      expect(copilot.capabilities).toEqual(["code.read", "code.modify", "code.review", "test.run"]);
+      expect(agy.runtime).toBe("agy");
+      expect(agy.capabilities).toEqual(["code.read", "code.modify", "code.review", "test.run"]);
+
+      const copilotOpts = create.mock.calls[0]![0];
+      expect(copilotOpts.command[0]).toBe("C:\\Tools\\copilot.exe");
+      expect(copilotOpts.command).toEqual(
+        expect.arrayContaining([
+          "-p",
+          "-C",
+          "{{workspace_root}}",
+          "--output-format",
+          "json",
+          "--stream",
+          "on",
+          "--no-ask-user",
+          "--no-auto-update",
+          "--no-color",
+          "--trust-folder",
+          "--allow-all-tools",
+        ]),
+      );
+      expect(copilotOpts.command).not.toContain("--allow-all-paths");
+      expect(copilotOpts.command).not.toContain("--yolo");
+      expect(copilotOpts.discussionCommand).toEqual(expect.arrayContaining(["--deny-tool=shell", "--deny-tool=write"]));
+      expect(copilotOpts.discussionCommand).not.toContain("--allow-all-tools");
+      expect(copilotOpts.outputFormat).toBe("copilot-json");
+
+      const agyOpts = create.mock.calls[1]![0];
+      expect(agyOpts.command[0]).toBe("C:\\Tools\\agy.exe");
+      expect(agyOpts.command).toEqual(
+        expect.arrayContaining([
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--disable-slash-commands",
+          "--dangerously-skip-permissions",
+        ]),
+      );
+      expect(agyOpts.discussionCommand).toEqual(
+        expect.arrayContaining(["-p", "--output-format", "stream-json", "--mode", "plan"]),
+      );
+      expect(agyOpts.discussionCommand).not.toContain("--disable-slash-commands");
+      expect(agyOpts.discussionCommand).not.toContain("--dangerously-skip-permissions");
+      expect(agyOpts.outputFormat).toBe("agy-json");
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it("injects model and thinking_effort flags safely per runtime and fails closed on invalid combinations", () => {
+    const create = vi.spyOn(processAdapter, "createProcessAdapter");
+    try {
+      codexRuntime({ allowedRoots: ["/ws"], codex: { model: "custom-model", baseUrl: "http://127.0.0.1:8080/v1" } });
+      claudeCodeRuntime({ allowedRoots: ["/ws"], claude: { permissionMode: "acceptEdits" } });
+      copilotRuntime({ allowedRoots: ["/ws"] });
+      agyRuntime({ allowedRoots: ["/ws"] });
+
+      const [codexOpts, claudeOpts, copilotOpts, agyOpts] = create.mock.calls.map((c) => c[0]);
+
+      // Codex
+      expect(codexOpts!.executionArgsPlacement).toBe("before_last");
+      expect(
+        codexOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "custom-model", thinking_effort: "xhigh" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toEqual(["-c", 'model="custom-model"', "-c", 'model_reasoning_effort="xhigh"']);
+      expect(() =>
+        codexOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "other-model" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toThrow(/conflicts with local custom Responses API/);
+
+      // Claude Code
+      expect(claudeOpts!.command).toEqual(expect.arrayContaining(["--permission-mode", "acceptEdits"]));
+      expect(
+        claudeOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "claude-sonnet-4.6", thinking_effort: "high" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toEqual(["--model", "claude-sonnet-4.6", "--effort", "high"]);
+      expect(() =>
+        claudeOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, thinking_effort: "xhigh" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toThrow(/does not support thinking_effort 'xhigh'/);
+
+      // Copilot
+      expect(
+        copilotOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "gpt-6.1-sol", thinking_effort: "medium" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toEqual(["--model", "gpt-6.1-sol", "--reasoning-effort", "medium"]);
+      expect(() =>
+        copilotOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "auto", thinking_effort: "low" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toThrow(/does not support thinking_effort/);
+
+      // Antigravity (agy)
+      expect(
+        agyOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "gemini-4-neon", thinking_effort: "high" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toEqual(["--model", "gemini-4-neon", "--effort", "high"]);
+      expect(
+        agyOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "gemini-4-neon-high", thinking_effort: "high" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toEqual(["--model", "gemini-4-neon-high"]);
+      expect(() =>
+        agyOpts!.buildExecutionArgs!({
+          executionConfig: { version: 1, model: "gemini-4-neon-high", thinking_effort: "low" },
+          workspaceAccess: "workspace_rw",
+          mode: "run",
+        }),
+      ).toThrow(/conflicts with thinking_effort 'low'/);
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it("renders Agent Role & Instructions section in context pack text without leaking node authority", () => {
+    const rendered = renderContextPack({
+      runId: "run_ctx",
+      taskId: "task_ctx",
+      agentInstanceId: "ai_ctx",
+      runtime: "agy",
+      workspaceRoot: "/ws",
+      runStart: {
+        run_id: "run_ctx",
+        task_id: "task_ctx",
+        agent_instance_id: "ai_ctx",
+        runtime: "agy",
+        workspace: { root: "/ws" },
+        context_pack: {
+          id: "ctx_1",
+          payload: {
+            agent_configuration: {
+              version: 1,
+              agent_id: "agent_ui",
+              revision: 2,
+              role: "UI/UX Design & Frontend Styling",
+              description: "Crafts clean layouts",
+              instructions: "Use accessible contrast and responsive CSS.",
+            },
+            task: { id: "task_ctx", title: "Design header", description: "Update nav", acceptance_criteria: [] },
+            project: { id: "p1", name: "Proj", default_workspace: null },
+            workspace: { root: "/ws", file_scope: [] },
+            policy: { filesystem_write_scope: [], requires_approval: [] },
+            memory: { task_summary: null, project_notes: [] },
+            artifacts: { expected: [] },
+          },
+        },
+        policy_snapshot: { filesystem_write_scope: [], requires_approval: [] },
+        artifact_rules: { paths: [] },
+      },
+    });
+    expect(rendered).toContain("## Agent Role & Instructions");
+    expect(rendered).toContain("role: UI/UX Design & Frontend Styling");
+    expect(rendered).toContain("description: Crafts clean layouts");
+    expect(rendered).toContain("Use accessible contrast and responsive CSS.");
+    expect(rendered.indexOf("## Agent Role & Instructions")).toBeLessThan(rendered.indexOf("## Task"));
+  });
+
+  it("routes execution_config.workspace_access === 'readonly' to discussionCommand and injects extra argv", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "artoo-exec-cfg-"));
+    try {
+      const adapter = processAdapter.createProcessAdapter({
+        runtimeId: "codex",
+        command: [
+          process.execPath,
+          "-e",
+          "process.stdout.write('RW:' + JSON.stringify(process.argv.slice(1)) + '\\n')",
+          "--",
+        ],
+        discussionCommand: [
+          process.execPath,
+          "-e",
+          "process.stdout.write('RO:' + JSON.stringify(process.argv.slice(1)) + '\\n')",
+          "--",
+        ],
+        buildExecutionArgs: ({ executionConfig }) => (executionConfig?.model ? ["--model", executionConfig.model] : []),
+        allowedRoots: [workspace],
+        outputFormat: "plain",
+      });
+      const baseStart = runStartFor("codex", workspace).payload;
+      const roHandle = await adapter.start({
+        runId: "run_ro",
+        taskId: "task_ro",
+        agentInstanceId: "ai_1",
+        runtime: "codex",
+        workspaceRoot: workspace,
+        runStart: {
+          ...baseStart,
+          run_id: "run_ro",
+          execution_config: { version: 1, model: "gpt-6.1-sol", workspace_access: "readonly" },
+        },
+      });
+      const roOut: string[] = [];
+      for await (const ev of adapter.streamEvents(roHandle)) {
+        if (ev.type === "run.output") roOut.push(ev.payload.text);
+      }
+      expect(roOut.join("\n")).toContain('RO:["--model","gpt-6.1-sol"]');
+
+      const rwHandle = await adapter.start({
+        runId: "run_rw",
+        taskId: "task_rw",
+        agentInstanceId: "ai_1",
+        runtime: "codex",
+        workspaceRoot: workspace,
+        runStart: {
+          ...baseStart,
+          run_id: "run_rw",
+          execution_config: { version: 1, model: "gpt-6.1-sol", workspace_access: "workspace_rw" },
+        },
+      });
+      const rwOut: string[] = [];
+      for await (const ev of adapter.streamEvents(rwHandle)) {
+        if (ev.type === "run.output") rwOut.push(ev.payload.text);
+      }
+      expect(rwOut.join("\n")).toContain('RW:["--model","gpt-6.1-sol"]');
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

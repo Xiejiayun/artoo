@@ -903,6 +903,10 @@ describe("createArtoodNode registry heartbeat wiring", () => {
     await started;
 
     const socket = fakeClientSockets[0]!;
+    const helloFrame = JSON.parse(socket.sent[0]!) as NodeHello;
+    expect(helloFrame.execution_features).toEqual(
+      expect.arrayContaining(["runtime-execution-config.v1", "multi-cli-workspace.v1"]),
+    );
     await waitUntil(() => heartbeatFrames(socket).length > 0);
     const parsed = nodeHeartbeatSchema.parse(heartbeatFrames(socket)[0]);
     expect(parsed.node_id).toBe("computer_1");
@@ -941,6 +945,10 @@ describe("createArtoodNode registry heartbeat wiring", () => {
     await started;
 
     const socket = fakeClientSockets[0]!;
+    const helloFrame = JSON.parse(socket.sent[0]!) as NodeHello;
+    expect(helloFrame.execution_features).toEqual(
+      expect.arrayContaining(["runtime-execution-config.v1", "multi-cli-workspace.v1"]),
+    );
     await waitUntil(() => heartbeatFrames(socket).length > 0);
     // Empty runtimes proves the explicit producer was used, not the registry default.
     expect(nodeHeartbeatSchema.parse(heartbeatFrames(socket)[0]).runtimes).toEqual([]);

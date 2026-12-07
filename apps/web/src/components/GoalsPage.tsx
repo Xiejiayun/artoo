@@ -12,6 +12,7 @@ import {
   type Plan,
 } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
+import { useMvpMode } from "../app/featureFlags.js";
 import { usePollMs } from "../app/RealtimeContext.js";
 import { useProject } from "../app/useProject.js";
 import { useSelection } from "../app/SelectionContext.js";
@@ -279,16 +280,18 @@ function GoalForm({
   source?: DiscussionGoalDraft;
 }): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const query = useQueryClient();
   const [title, setTitle] = useState(initialObjective.split("\n")[0]?.slice(0, 120) ?? "");
   const [customTitle, setCustomTitle] = useState(false);
   const [objective, setObjective] = useState(initialObjective);
   const [criteria, setCriteria] = useState("");
   const [minutes, setMinutes] = useState("");
-  const [mode, setMode] = useState(initialMode);
+  const [mode, setMode] = useState(mvpMode ? "manual" : initialMode);
   const [sourceHandoff, setSourceHandoff] = useState(false);
   const [requestKey, setRequestKey] = useState(newIdempotencyKey);
-  const autonomous = mode !== "manual";
+  const effectiveMode = mvpMode ? "manual" : mode;
+  const autonomous = effectiveMode !== "manual";
   const effectiveTitle = title.trim() || objective.trim().split("\n")[0]?.slice(0, 120) || "";
   const mutation = useMutation({
     mutationFn: () =>
@@ -371,7 +374,7 @@ function GoalForm({
         />
         <Select
           label="Execution mode"
-          value={mode}
+          value={effectiveMode}
           disabled={mutation.isPending}
           onChange={(event) => {
             setMode(event.target.value);
@@ -379,15 +382,15 @@ function GoalForm({
           }}
         >
           <option value="manual">Review each step</option>
-          <option value="autonomous">Agent Team — verified workspace</option>
-          <option value="publish">Agent Team — build and publish</option>
+          {!mvpMode && <option value="autonomous">Agent Team — verified workspace</option>}
+          {!mvpMode && <option value="publish">Agent Team — build and publish</option>}
         </Select>
         <p className="insights-help">
           {autonomous
-            ? `Describe what you need. Your team handles research, design, implementation, tests and independent review, with up to three retries and an eight-hour scheduling budget. ${mode === "publish" ? "Publish to your team's configured destination after acceptance checks pass, then check the live product. A configured publishing destination is required." : "Deliver a verified workspace. Choose build and publish to include deployment."}`
+            ? `Describe what you need. Your team handles research, design, implementation, tests and independent review, with up to three retries and an eight-hour scheduling budget. ${effectiveMode === "publish" ? "Publish to your team's configured destination after acceptance checks pass, then check the live product. A configured publishing destination is required." : "Deliver a verified workspace. Choose build and publish to include deployment."}`
             : "Describe the outcome first. You can build or discuss the plan after creating this goal."}
         </p>
-        {mode === "publish" && (
+        {!mvpMode && effectiveMode === "publish" && (
           <div className="u-stack-sm">
             <label>
               <input
@@ -468,6 +471,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
   const navigate = useNavigate();
   const { setSelectedTaskId } = useSelection();
   const [proposing, setProposing] = useState(false);
+  const mvpMode = useMvpMode();
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
   const [view, setView] = useState<"plan" | "team">("plan");
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -614,10 +618,12 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
               Cancel goal
             </Button>
           )}
-          <Link className="os-goal-release-link" to={`/release?goal=${encodeURIComponent(goal.id)}`}>
-            Release details
-            <ArrowUpRight size={13} aria-hidden="true" />
-          </Link>
+          {!mvpMode && (
+            <Link className="os-goal-release-link" to={`/release?goal=${encodeURIComponent(goal.id)}`}>
+              Release details
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </Link>
+          )}
         </div>
         {(canTransitionGoal(goal.status, "pause") || canTransitionGoal(goal.status, "resume")) && (
           <p className="insights-help">
@@ -807,6 +813,7 @@ const stageLabels = { research: "Research", design: "Design", implementation: "I
 
 function AutonomousProgress({ goal, automation }: { goal: Goal; automation: GoalAutomation }): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const { bootstrap } = useProject();
   const release = useQuery({
     queryKey: queryKeys.goalRelease(goal.id),
@@ -924,7 +931,7 @@ function AutonomousProgress({ goal, automation }: { goal: Goal; automation: Goal
         </details>
       )}
       {automation.last_error && <p role="status">{automation.last_error}</p>}
-      {automation.app_publication && <ApplicationPublicationProgress goalId={goal.id} />}
+      {!mvpMode && automation.app_publication && <ApplicationPublicationProgress goalId={goal.id} />}
     </section>
   );
 }

@@ -86,6 +86,7 @@ describe("invalidationsForEvent", () => {
     const keys = invalidationsForEvent("task:task_1", event({ type: "run.completed", task_id: "task_1" }));
     expect(keys).toContainEqual(["task", "task_1"]);
     expect(keys).toContainEqual(["auditBundle", "task_1"]);
+    expect(keys).toContainEqual(["agentHistoryRun"]);
   });
   it("refreshes persisted retention metadata without relying on the live output cache", () => {
     const keys = invalidationsForEvent(

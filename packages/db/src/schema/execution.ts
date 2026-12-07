@@ -206,6 +206,8 @@ export const runs = pgTable(
     verificationRequirement: jsonb("verification_requirement"),
     /** Complete immutable versioned owned-result assignment; SQL NULL preserves ordinary mode. */
     ownedResultAssignment: jsonb("owned_result_assignment"),
+    /** Optional immutable versioned runtime execution config (model, thinking_effort, workspace_access). */
+    executionConfig: jsonb("execution_config"),
     createdAt: ts("created_at").notNull(),
     requestedByUserId: text("requested_by_user_id").references(() => users.id),
     aiDataSharingConsentId: text("ai_data_sharing_consent_id").references(() => aiDataSharingConsents.id),
@@ -227,6 +229,11 @@ export const runs = pgTable(
       sql`${t.ownedResultAssignment} IS NULL OR
     (jsonb_typeof(${t.ownedResultAssignment}) = 'object' AND ${t.ownedResultAssignment} -> 'version' = '1'::jsonb
       AND ${t.workspaceAllocation} IS NOT NULL AND ${t.verificationRequirement} IS NULL) IS TRUE`,
+    ),
+    check(
+      "runs_execution_config_chk",
+      sql`${t.executionConfig} IS NULL OR
+    (jsonb_typeof(${t.executionConfig}) = 'object' AND ${t.executionConfig} -> 'version' = '1'::jsonb) IS TRUE`,
     ),
   ],
 );

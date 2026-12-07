@@ -11,6 +11,7 @@ import { CapabilitySchema } from "./capabilities.js";
 import { BlockerRecordSchema, DecisionRecordSchema, HandoffRecordSchema } from "./collaboration.js";
 import { EventEnvelopeSchema } from "./events.js";
 import { ArtifactTypeSchema } from "./node-payloads.js";
+import { RuntimeExecutionConfigV1Schema } from "./runtime-execution.js";
 import { ApprovalStatusSchema, RunStatusSchema, TaskStatusSchema } from "./state.js";
 import { WorkspaceRetentionProjectionSchema } from "./workspace-retention.js";
 import { WorkspaceAllocationRecordSchema } from "./workspace-allocation.js";
@@ -138,6 +139,7 @@ export const AgentInstanceSchema = z.object({
   status: AgentInstanceStatusSchema,
   workspace_root: z.string().nullish(),
   memory_scope: z.string().optional(),
+  execution_config: RuntimeExecutionConfigV1Schema.nullish(),
   config: z.record(z.string(), z.unknown()).default({}),
   created_at: z.string(),
 });
@@ -253,6 +255,8 @@ export const RunSchema = z.object({
   workspace_allocation: WorkspaceAllocationRecordSchema.nullish(),
   /** Latest validated worker report; absence says nothing about current disk state. */
   workspace_retention: WorkspaceRetentionProjectionSchema.nullish(),
+  /** Immutable execution config snapshot (model, thinking effort, workspace access). */
+  execution_config: RuntimeExecutionConfigV1Schema.nullish(),
   created_at: z.string(),
 });
 export type Run = z.infer<typeof RunSchema>;

@@ -1,12 +1,14 @@
 import type { ProjectSquadV1 } from "@artoo/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { useApi } from "../app/ApiContext.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
 import { queryKeys } from "../app/queryKeys.js";
 import type { BootstrapResponse } from "../api/types.js";
 import { Badge, Button, Modal } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
+import { TeamPresetModal } from "./TeamPresetModal.js";
 
 function SquadForm({
   squad,
@@ -101,6 +103,7 @@ export function ProjectSquadEditor({
   const query = useQueryClient();
   const squad = useProjectSquad(projectId, bootstrap);
   const [open, setOpen] = useState(false);
+  const [presetOpen, setPresetOpen] = useState(false);
   const canManage = ["owner", "admin"].includes(bootstrap.user.role);
   const refresh = () =>
     Promise.all([
@@ -153,8 +156,15 @@ export function ProjectSquadEditor({
           <strong>This project starts with 0 dedicated instances.</strong>
           <p>
             Each Agent Instance is exclusively isolated to one project with its own workspace and memory scope. Claim an
-            idle instance or clone an isolated instance from an online machine below.
+            idle instance, clone an isolated instance, or provision a recommended multi-CLI Agent Team.
           </p>
+          {canManage && bootstrap.computers.length > 0 && (
+            <div className="action-row">
+              <Button size="sm" variant="primary" iconLeft={Sparkles} onClick={() => setPresetOpen(true)}>
+                Provision Recommended Team
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {canManage && (idleInstances.length > 0 || otherInstances.length > 0 || projectInstances.length > 0) && (
@@ -211,6 +221,12 @@ export function ProjectSquadEditor({
       <Modal open={open} onClose={() => setOpen(false)} title="Configure project Squad">
         {open && squad.squad && <SquadForm squad={squad.squad} bootstrap={bootstrap} onSaved={() => setOpen(false)} />}
       </Modal>
+      <TeamPresetModal
+        open={presetOpen}
+        onClose={() => setPresetOpen(false)}
+        bootstrap={bootstrap}
+        defaultProjectId={projectId}
+      />
     </section>
   );
 }

@@ -23,12 +23,19 @@ import { ActorTypeSchema } from "./events.js";
 import { GoalBudgetsSchema, StopConditionsSchema, TaskSpecSchema } from "./goal.js";
 import { MemoryScopeSchema } from "./memory.js";
 import {
+  AgentKindSchema,
   DependencyTypeSchema,
   EffortSchema,
   LeaseHolderTypeSchema,
   LeaseModeSchema,
   PrioritySchema,
 } from "./schemas.js";
+import {
+  RuntimeExecutionConfigV1Schema,
+  RuntimeModelIdSchema,
+  ThinkingEffortSchema,
+  WorkspaceAccessModeSchema,
+} from "./runtime-execution.js";
 import { SkillManifestSchema } from "./skill.js";
 import { TaskStatusSchema } from "./state.js";
 
@@ -141,6 +148,14 @@ export const AssignRequestSchema = z
     agent_instance_id: z.string().nullish(),
     model_profile_id: z.string().nullish(),
     effort: EffortSchema.nullish(),
+    /** Optional per-run execution config override (precedence over instance & logical agent defaults). */
+    execution_config: RuntimeExecutionConfigV1Schema.nullish(),
+    /** Shorthand per-run model override; merged into effective execution_config. */
+    model: RuntimeModelIdSchema.nullish(),
+    /** Shorthand per-run thinking/reasoning effort override; merged into effective execution_config. */
+    thinking_effort: ThinkingEffortSchema.nullish(),
+    /** Shorthand per-run workspace access override; merged into effective execution_config. */
+    workspace_access: WorkspaceAccessModeSchema.nullish(),
     /**
      * Paths the run will write (#20). Reserved as `write` file leases (holder=run)
      * inside the assignment transaction; a conflict aborts the whole assign and
@@ -372,3 +387,69 @@ export const ProposePlanRequestSchema = z.object({
   task_specs: z.array(TaskSpecSchema).min(1),
 });
 export type ProposePlanRequest = z.infer<typeof ProposePlanRequestSchema>;
+
+// ------------------------------------------------------------------ Multi-CLI instance & team provisioning
+export const CreateComputerInstanceRequestSchema = z.object({
+  runtime: z.string().trim().min(1).max(128),
+  workspace_root: z.string().min(1).max(4096),
+  project_id: z.string().trim().min(1).max(128).nullish(),
+  agent_id: z.string().trim().min(1).max(128).optional(),
+  display_name: z.string().trim().min(1).max(160).optional(),
+  kind: AgentKindSchema.optional(),
+  capabilities: z.array(CapabilitySchema).max(64).optional(),
+  role: z.string().trim().max(160).optional(),
+  description: z.string().max(4000).optional(),
+  instructions: z.string().max(32_000).optional(),
+  execution_config: RuntimeExecutionConfigV1Schema.nullish(),
+  model: RuntimeModelIdSchema.nullish(),
+  thinking_effort: ThinkingEffortSchema.nullish(),
+  workspace_access: WorkspaceAccessModeSchema.optional(),
+});
+export type CreateComputerInstanceRequest = z.infer<typeof CreateComputerInstanceRequestSchema>;
+
+export const PatchAgentInstanceRequestSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    workspace_root: z.string().min(1).max(4096).optional(),
+    execution_config: RuntimeExecutionConfigV1Schema.nullish(),
+    model: RuntimeModelIdSchema.nullish(),
+    thinking_effort: ThinkingEffortSchema.nullish(),
+    workspace_access: WorkspaceAccessModeSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.enabled !== undefined ||
+      value.workspace_root !== undefined ||
+      value.execution_config !== undefined ||
+      value.model !== undefined ||
+      value.thinking_effort !== undefined ||
+      value.workspace_access !== undefined,
+    {
+      message:
+        "At least one updatable field (enabled, workspace_root, execution_config, model, thinking_effort, workspace_access) is required",
+    },
+  );
+export type PatchAgentInstanceRequest = z.infer<typeof PatchAgentInstanceRequestSchema>;
+
+export const ProvisionTeamMemberRequestSchema = z.object({
+  computer_id: z.string().trim().min(1).max(128),
+  runtime: z.string().trim().min(1).max(128),
+  agent_id: z.string().trim().min(1).max(128).optional(),
+  display_name: z.string().trim().min(1).max(160).optional(),
+  kind: AgentKindSchema.optional(),
+  capabilities: z.array(CapabilitySchema).max(64).optional(),
+  role: z.string().trim().max(160).optional(),
+  description: z.string().max(4000).optional(),
+  instructions: z.string().max(32_000).optional(),
+  workspace_root: z.string().min(1).max(4096).optional(),
+  execution_config: RuntimeExecutionConfigV1Schema.nullish(),
+  model: RuntimeModelIdSchema.nullish(),
+  thinking_effort: ThinkingEffortSchema.nullish(),
+  workspace_access: WorkspaceAccessModeSchema.optional(),
+});
+export type ProvisionTeamMemberRequest = z.infer<typeof ProvisionTeamMemberRequestSchema>;
+
+export const ProvisionProjectTeamRequestSchema = z.object({
+  members: z.array(ProvisionTeamMemberRequestSchema).min(1).max(16),
+});
+export type ProvisionProjectTeamRequest = z.infer<typeof ProvisionProjectTeamRequestSchema>;

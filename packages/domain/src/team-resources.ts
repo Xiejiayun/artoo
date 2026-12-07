@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { CapabilitySchema } from "./capabilities.js";
+import { DiscoverableCliIdSchema } from "./cli-discovery.js";
+import { RuntimeModelIdSchema, ThinkingEffortSchema, WorkspaceAccessModeSchema } from "./runtime-execution.js";
 import { AgentKindSchema } from "./schemas.js";
 
 const id = z.string().min(1).max(128);
@@ -16,6 +18,10 @@ export const LogicalAgentConfigurationV1Schema = z
     role: z.string().trim().max(160),
     description: z.string().max(4000),
     instructions: z.string().max(32_000),
+    default_runtime: DiscoverableCliIdSchema.nullable().optional(),
+    default_model: RuntimeModelIdSchema.nullable().optional(),
+    default_thinking_effort: ThinkingEffortSchema.nullable().optional(),
+    default_workspace_access: WorkspaceAccessModeSchema.nullable().optional(),
   })
   .strict();
 export type LogicalAgentConfigurationV1 = z.infer<typeof LogicalAgentConfigurationV1Schema>;

@@ -169,7 +169,7 @@ export async function runCli({
     output(
       `${metadata.name} ${metadata.version} — Artoo agent daemon\n\n` +
         "Usage: artood [start] [--windows-supervised]\n       artood --help\n       artood --version\n\n" +
-        "Requires Node.js 24 or later on Windows x64, Linux x64, or macOS (arm64/x64).\n" +
+        "Requires Node.js 24 or later on Windows x64.\n" +
         "Windows arm64 is not supported. No repository checkout or .NET installation is needed.\n" +
         "Connect this computer with the single-use command from Web → Machines → Connect Local Node:\n" +
         "  artood connect --server https://your-artoo-site --code XXXX-XXXX [--workspace /absolute/path]\n" +
@@ -185,7 +185,7 @@ export async function runCli({
         "                            Create protected local temp and Codex home directories\n\n" +
         "  artood configure --file /absolute/team.json\n" +
         "    Save explicit local research/verifier settings for managed starts; see the package README.\n\n" +
-        "Codex/Claude authentication stays local. Install and sign in to a model CLI before running tasks.\n" +
+        "Codex, Antigravity (agy), GitHub Copilot, and Claude Code authentication stays local. Install and sign in to a model CLI before running tasks.\n" +
         "Existing ARTOO_NODE_URL, ARTOO_NODE_ID and ARTOO_ALLOWED_ROOTS configuration remains supported.\n" +
         "Never pass a long-lived node token in command arguments.\n\n" +
         "--windows-supervised is Windows x64 only, uses the packaged native host and requires protected local\n" +

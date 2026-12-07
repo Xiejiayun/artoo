@@ -5,6 +5,7 @@ import { startTransition, useCallback, useEffect, useId, useLayoutEffect, useRef
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { useApi } from "../app/ApiContext.js";
+import { useMvpMode } from "../app/featureFlags.js";
 import { useSubscription } from "../app/RealtimeContext.js";
 import { useSelection } from "../app/SelectionContext.js";
 import { queryKeys } from "../app/queryKeys.js";
@@ -44,6 +45,7 @@ function anotherDialogIsOpen(): boolean {
 /** Navigation uses the same authorized project lists and forms as the ordinary UI. */
 export function CommandPalette({ blocked = false }: { blocked?: boolean }): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const navigate = useNavigate();
   const location = useLocation();
   const { bootstrap, projectId, setSelectedProjectId } = useProject();
@@ -122,7 +124,8 @@ export function CommandPalette({ blocked = false }: { blocked?: boolean }): Reac
   function chooseProject(id: string): void {
     setSelectedProjectId(id);
   }
-  const commands: Command[] = PAGES.map(([label, path]) => ({
+  const visiblePages = mvpMode ? PAGES.filter(([, path]) => path !== "/release") : PAGES;
+  const commands: Command[] = visiblePages.map(([label, path]) => ({
     id: `page:${path}`,
     category: "Go to",
     label,

@@ -19,7 +19,13 @@ import { pathToFileURL } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 import { performance } from "node:perf_hooks";
 
-import type { ArtifactPayload, ArtifactType, RunStartPayload } from "@artoo/domain";
+import {
+  RuntimeExecutionConfigV1Schema,
+  type ArtifactPayload,
+  type ArtifactType,
+  type RunStartPayload,
+  type RuntimeExecutionConfigV1,
+} from "@artoo/domain";
 import type {
   AgentInstanceConfig,
   AgentInstanceHandle,
@@ -737,6 +743,12 @@ export interface ArtifactSpec {
   path: string;
 }
 
+export interface ExecutionArgsContext {
+  readonly executionConfig?: RuntimeExecutionConfigV1;
+  readonly workspaceAccess: "readonly" | "workspace_rw";
+  readonly mode: "run" | "discussion";
+}
+
 export interface ProcessAdapterOptions {
   runtimeId?: string;
   /** argv template; supports {{workspace_root}} and {{context_pack_path}}. */
@@ -749,6 +761,10 @@ export interface ProcessAdapterOptions {
   reviewCommand?: string[];
   /** Selected only when the node installed an exact one-use read-only broker grant. */
   readOnlyCommand?: string[];
+  /** Optional argv builder for versioned per-run model/effort flags (inserted before final prompt arg if needed). */
+  buildExecutionArgs?: (ctx: ExecutionArgsContext) => string[];
+  /** Where to insert buildExecutionArgs relative to template argv (default: "end"). */
+  executionArgsPlacement?: "end" | "before_last";
   /** Workspace allowlist enforced before spawn. */
   allowedRoots: string[];
   /** Artifacts collected from the workspace after the run completes. */
@@ -1063,9 +1079,26 @@ export function createProcessAdapter(
     if (invocation) invocation.dependencyInputs = dependencyInputs;
     let dependencyProcessAttempted = false;
     try {
+      const rawExecutionConfig = config.runStart.execution_config;
+      let validatedExecutionConfig: RuntimeExecutionConfigV1 | undefined;
+      if (rawExecutionConfig !== undefined) {
+        const parsedExecution = RuntimeExecutionConfigV1Schema.safeParse(rawExecutionConfig);
+        if (!parsedExecution.success) {
+          throw new Error(
+            `Invalid execution_config for runtime '${runtimeId}': ${parsedExecution.error.issues.map((i) => i.message).join("; ")}`,
+          );
+        }
+        validatedExecutionConfig = parsedExecution.data;
+      }
       const discussion = config.runStart.context_pack.payload?.policy.execution_mode === "discussion";
+      const readOnlyRequested = !discussion && validatedExecutionConfig?.workspace_access === "readonly";
+      const workspaceAccess: "readonly" | "workspace_rw" =
+        discussion || readOnlyRequested ? "readonly" : "workspace_rw";
       const productTools =
-        !discussion && !!config.runStart.context_pack.payload?.product_development && !!options.productCommand;
+        !discussion &&
+        !readOnlyRequested &&
+        !!config.runStart.context_pack.payload?.product_development &&
+        !!options.productCommand;
       const readEvidence = takeWorkspaceToolEvidenceReader(config);
       const readCapabilities = takeWorkspaceToolCapabilities(config);
       assertWorkspaceToolCapabilities(config.runStart.context_pack.payload, readCapabilities);
@@ -1096,9 +1129,14 @@ export function createProcessAdapter(
         throw new Error("Runtime has no configured node-bound read-only command");
       const verify = productTools ? takeWorkspaceToolVerifier(config) : undefined;
       if (productTools && !verify) throw new Error("Product tools require the node's local verified-run binding");
-      if (discussion && !options.discussionCommand)
+      if ((discussion || readOnlyRequested) && !options.discussionCommand)
         throw new Error("runtime has no explicitly configured read-only discussion command");
-      if (!discussion && options.initializeRepository && config.runStart.context_pack.payload?.product_development) {
+      if (
+        !discussion &&
+        !readOnlyRequested &&
+        options.initializeRepository &&
+        config.runStart.context_pack.payload?.product_development
+      ) {
         if (worktree || config.runStart.workspace.branch != null)
           throw new Error("Product bootstrap supports ordinary workspaces only");
         const git = resolveProductBootstrapGit(options.productBootstrapGit);
@@ -1133,17 +1171,29 @@ export function createProcessAdapter(
           ? options.readOnlyCommand!
           : reviewTools
             ? options.reviewCommand!
-            : discussion
+            : discussion || readOnlyRequested
               ? options.discussionCommand!
               : productTools
                 ? options.productCommand!
                 : options.command;
+      const extraExecutionArgs = options.buildExecutionArgs
+        ? options.buildExecutionArgs({
+            executionConfig: validatedExecutionConfig,
+            workspaceAccess,
+            mode: discussion ? "discussion" : "run",
+          })
+        : [];
+      for (const extraArg of extraExecutionArgs) {
+        if (typeof extraArg !== "string" || /[\u0000-\u001f\u007f]/u.test(extraArg)) {
+          throw new Error(`Invalid execution argument produced for runtime '${runtimeId}'`);
+        }
+      }
       if (!template[0]) throw new Error("process adapter command template is empty");
       const resolved = resolveCliCommand(template[0]);
       if (!resolved)
         throw new Error(`runtime executable is unavailable or has an unsupported shell wrapper: ${template[0]}`);
       let research: ResearchSession | undefined;
-      if (!discussion && researchOptions)
+      if (!discussion && !readOnlyRequested && researchOptions)
         research = await createResearchSession(researchOptions, {
           runId,
           taskId: config.taskId,
@@ -1203,7 +1253,7 @@ export function createProcessAdapter(
         await research?.close();
         throw error;
       }
-      const argv = template.map((part) =>
+      const renderedTemplate = template.map((part) =>
         part
           .replaceAll("{{workspace_root}}", config.workspaceRoot)
           .replaceAll("{{context_pack_path}}", contextPackPath)
@@ -1214,6 +1264,12 @@ export function createProcessAdapter(
           .replaceAll("{{workspace_tools_config_path}}", workspaceTools?.configPath ?? "")
           .replaceAll("{{workspace_tools_config_json}}", JSON.stringify(workspaceTools?.configPath ?? "")),
       );
+      const argv =
+        extraExecutionArgs.length === 0
+          ? renderedTemplate
+          : options.executionArgsPlacement === "before_last" && renderedTemplate.length >= 2
+            ? [...renderedTemplate.slice(0, -1), ...extraExecutionArgs, renderedTemplate.at(-1)!]
+            : [...renderedTemplate, ...extraExecutionArgs];
       const [, ...args] = argv;
       let child: ChildProcess | WindowsOwnedProcess;
       let nativeProcess: WindowsOwnedProcess | undefined;

@@ -13,6 +13,7 @@ import {
   Settings2,
   Terminal,
 } from "lucide-react";
+import { useMvpMode } from "../app/featureFlags.js";
 import { useProject } from "../app/useProject.js";
 import { useDaemons } from "../app/useDaemons.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
@@ -27,6 +28,7 @@ const PROJECT_PATHS = new Set(["/", "/board", "/goals", "/runs", "/release", "/r
 
 /** Project navigation and registered machine inventory share the bootstrap snapshot. */
 export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.ReactNode {
+  const mvpMode = useMvpMode();
   const { bootstrap, project, projectId, setSelectedProjectId } = useProject();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -56,16 +58,18 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
             <span>Control plane</span>
           </div>
           <ul className="app-nav__links">
-            <li>
-              <NavLink
-                to="/inbox"
-                onClick={onNavigate}
-                className={({ isActive }) => `os-nav-link${isActive ? " is-active" : ""}`}
-              >
-                <Inbox size={15} aria-hidden="true" />
-                <span>Inbox</span>
-              </NavLink>
-            </li>
+            {!mvpMode && (
+              <li>
+                <NavLink
+                  to="/inbox"
+                  onClick={onNavigate}
+                  className={({ isActive }) => `os-nav-link${isActive ? " is-active" : ""}`}
+                >
+                  <Inbox size={15} aria-hidden="true" />
+                  <span>Inbox</span>
+                </NavLink>
+              </li>
+            )}
             <li>
               <NavLink
                 to="/overview"

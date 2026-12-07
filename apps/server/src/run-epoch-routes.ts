@@ -25,17 +25,21 @@ const FailoverBodySchema = z.object({ target_agent_instance_id: z.string().min(1
 
 export function registerRunEpochRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.post("/api/v1/runs/:id/epoch-lease", async (request, reply) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { ttl_ms?: number };
-    const lease = await issueRunEpochLease(requestContext(ctx, request), { runId: id, ttlMs: body.ttl_ms });
+    const lease = await issueRunEpochLease(c, { runId: id, ttlMs: body.ttl_ms });
     return reply.status(201).send({ lease });
   });
 
   app.post("/api/v1/runs/:id/epoch-heartbeat", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
     const { id } = request.params as { id: string };
     const parsed = EpochNumberSchema.safeParse(request.body);
     if (!parsed.success) throw AppError.validation("epoch integer is required");
-    const lease = await heartbeatRunEpoch(requestContext(ctx, request), { runId: id, epoch: parsed.data.epoch });
+    const lease = await heartbeatRunEpoch(c, { runId: id, epoch: parsed.data.epoch });
     return { lease };
   });
 
@@ -48,16 +52,20 @@ export function registerRunEpochRoutes(app: FastifyInstance, ctx: ServerContext)
   });
 
   app.post("/api/v1/runs/:id/emergency-stop", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
     const { id } = request.params as { id: string };
-    const lease = await requestEmergencyStop(requestContext(ctx, request), id);
+    const lease = await requestEmergencyStop(c, id);
     return { lease };
   });
 
   app.post("/api/v1/runs/:id/confirm-closure", async (request) => {
+    const c = requestContext(ctx, request);
+    await requireAdministrator(c);
     const { id } = request.params as { id: string };
     const parsed = ConfirmClosureSchema.safeParse(request.body);
     if (!parsed.success) throw AppError.validation("Invalid closure confirmation payload");
-    const lease = await confirmProcessClosureAndRelease(requestContext(ctx, request), {
+    const lease = await confirmProcessClosureAndRelease(c, {
       runId: id,
       ...parsed.data,
     });

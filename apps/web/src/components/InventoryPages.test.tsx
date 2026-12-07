@@ -327,14 +327,14 @@ describe("Inventory pages", () => {
     expect(await screen.findByText("No skills installed.")).toBeInTheDocument();
   });
 
-  it("renders CLI discovery states including 未上报 legacy nodes and supports refresh and connection verification", async () => {
-    // 1) Legacy daemon omitting cli_discovery renders 未上报 without crashing.
+  it("renders CLI discovery states including unreported legacy nodes and supports refresh and connection verification", async () => {
+    // 1) Legacy daemon omitting cli_discovery renders unreported notice without crashing.
     const legacyClient = fakeApi({
       bootstrap: async () => bootstrapFixture(),
       listComputerRuntimes: async () => ({ runtimes: [], cli_discovery: null }),
     });
     const firstRender = renderWithProviders(<ComputersPage />, { client: legacyClient, route: "/computers" });
-    expect(await screen.findByText(/未上报本机 CLI 发现信息/)).toBeInTheDocument();
+    expect(await screen.findByText(/Local CLI discovery not reported yet/)).toBeInTheDocument();
     firstRender.unmount();
 
     // 2) Live daemon reports CLI catalog with copilot verifiable and gemini unsupported -> verify transitions badge.
@@ -349,7 +349,7 @@ describe("Inventory pages", () => {
           execution_status: "installed_unverified" as const,
           version: "1.0.109",
           reason_code: "verification_required" as const,
-          reason: "已安装，未验证",
+          reason: "Installed, verification required",
           can_verify: true,
           can_dispatch: false,
         },
@@ -360,7 +360,7 @@ describe("Inventory pages", () => {
           execution_status: "unsupported" as const,
           version: "0.9.0",
           reason_code: "execution_unsupported_in_mvp" as const,
-          reason: "已安装，暂不支持执行",
+          reason: "Execution unsupported in MVP",
           can_verify: false,
           can_dispatch: false,
         },
@@ -373,7 +373,7 @@ describe("Inventory pages", () => {
           ...unverifiedDiscovery.entries[0]!,
           execution_status: "ready_single_turn" as const,
           reason_code: "single_turn_no_tools_only" as const,
-          reason: "已就绪 · 仅手动单轮",
+          reason: "Ready · Manual single-turn",
           can_dispatch: true,
         },
         unverifiedDiscovery.entries[1]!,
@@ -390,7 +390,7 @@ describe("Inventory pages", () => {
           status: "verified" as const,
           verified_at: "2026-11-18T00:00:05.000Z",
           version_observed: "1.0.109",
-          message: "连接验证通过",
+          message: "Connection verified",
         },
         cli_discovery: readyDiscovery,
       };
@@ -404,26 +404,26 @@ describe("Inventory pages", () => {
     });
     renderWithProviders(<ComputersPage />, { client: liveClient, route: "/computers" });
     expect(await screen.findByText("GitHub Copilot CLI")).toBeInTheDocument();
-    expect(screen.getByText("已安装，未验证")).toBeInTheDocument();
-    expect(screen.getAllByText("暂不支持执行").length).toBeGreaterThan(0);
+    expect(screen.getByText("Installed, unverified")).toBeInTheDocument();
+    expect(screen.getAllByText("Execution unsupported").length).toBeGreaterThan(0);
 
-    await userEvent.click(screen.getByRole("button", { name: "刷新发现" }));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh discovery" }));
     expect(refreshComputerCliDiscovery).toHaveBeenCalledWith("computer_local_mock");
 
-    await userEvent.click(screen.getByRole("button", { name: "验证连接" }));
+    await userEvent.click(screen.getByRole("button", { name: "Verify connection" }));
     expect(verifyComputerCliConnection).not.toHaveBeenCalled();
-    const confirmRegion = screen.getByRole("region", { name: "确认验证连接" });
-    expect(confirmRegion).toHaveTextContent(/固定、不含项目数据的请求/);
-    expect(confirmRegion).toHaveTextContent(/可能产生费用/);
+    const confirmRegion = screen.getByRole("region", { name: "Confirm connection verification" });
+    expect(confirmRegion).toHaveTextContent(/fixed probe request without project data/);
+    expect(confirmRegion).toHaveTextContent(/usage cost/);
 
-    await userEvent.click(within(confirmRegion).getByRole("button", { name: "取消" }));
-    expect(screen.queryByRole("region", { name: "确认验证连接" })).not.toBeInTheDocument();
+    await userEvent.click(within(confirmRegion).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Confirm connection verification" })).not.toBeInTheDocument();
     expect(verifyComputerCliConnection).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "验证连接" }));
-    await userEvent.click(screen.getByRole("button", { name: "确认验证" }));
+    await userEvent.click(screen.getByRole("button", { name: "Verify connection" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm verification" }));
     expect(verifyComputerCliConnection).toHaveBeenCalledWith("computer_local_mock", "copilot");
-    expect(await screen.findByText("已就绪 · 仅手动单轮")).toBeInTheDocument();
-    expect(screen.getByText(/验证结果：连接验证通过/)).toBeInTheDocument();
+    expect(await screen.findByText("Ready · Manual single-turn")).toBeInTheDocument();
+    expect(screen.getByText(/verification result: Connection verified/)).toBeInTheDocument();
   });
 });

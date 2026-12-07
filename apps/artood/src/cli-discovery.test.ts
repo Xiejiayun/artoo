@@ -182,7 +182,7 @@ describe("cli-discovery", () => {
       can_dispatch: false,
     });
 
-    // Qualified POSIX platform (darwin-arm64 / linux-x64) advertises Tier 1 verification readiness.
+    // Non-Windows platforms (such as darwin-arm64 / linux-x64) stay platform_unsupported under MVP v1 Windows x64 scope.
     const macSampler = createCliDiscoverySampler({
       env: { PATH: "" },
       platform: "darwin",
@@ -194,11 +194,29 @@ describe("cli-discovery", () => {
     });
     expect(macSampler.snapshot().entries.find((e) => e.id === "copilot")).toMatchObject({
       install_status: "installed",
-      execution_status: "installed_unverified",
-      reason_code: "verification_required",
+      execution_status: "unavailable",
+      reason_code: "platform_unsupported",
       runtime_tier: "tier1_readonly",
-      can_verify: true,
+      can_verify: false,
       can_dispatch: false,
+    });
+
+    // When copilot or agy is explicitly registered as a Tier-2 workspace runtime, project as tier2_workspace_rw / existing_runtime.
+    const tier2Sampler = createCliDiscoverySampler({
+      env: { PATH: "" },
+      platform: "win32",
+      arch: "x64",
+      binaryOverrides: { copilot: copilotPath },
+      registeredRuntimes: new Set(["codex", "copilot", "agy"]),
+      probeVersion: probeMock,
+    });
+    expect(tier2Sampler.snapshot().entries.find((e) => e.id === "copilot")).toMatchObject({
+      install_status: "installed",
+      execution_status: "existing_runtime",
+      reason_code: "existing_runtime",
+      runtime_tier: "tier2_workspace_rw",
+      can_verify: false,
+      can_dispatch: true,
     });
 
     // On win32 x64 with verified fingerprint: replacing the binary invalidates verification.

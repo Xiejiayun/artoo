@@ -72,24 +72,19 @@ describe("db migrations", () => {
       body: "Original evidence",
       createdAt: NOW,
     });
-    await client.db.insert(runs).values({
-      id: "run_existing",
-      organizationId: "org_default",
-      taskId: "task_existing",
-      computerId: "computer_local_mock",
-      agentInstanceId: "instance_mock_coder",
-      runtimeId: "mock",
-      status: "paused",
-      createdAt: NOW,
-    });
+    await client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, created_at)
+      VALUES ('run_existing', 'org_default', 'task_existing', 'computer_local_mock', 'instance_mock_coder', 'mock', 'paused', ${NOW})`);
     const originalMessages = await client.db.select().from(messages);
-    const originalRuns = await client.db.select().from(runs);
+    const originalRuns = (await client.db.execute(sql`SELECT to_jsonb(r) - 'execution_config' AS row FROM runs r`))
+      .rows;
     const originalJournal = (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows;
     const all = await loadMigrationStatements();
     expect(all.slice(0, baseline.length)).toEqual(baseline);
     await client.migrate(all);
     expect(await client.db.select().from(messages)).toEqual(originalMessages);
-    expect(await client.db.select().from(runs)).toEqual(originalRuns);
+    expect((await client.db.execute(sql`SELECT to_jsonb(r) - 'execution_config' AS row FROM runs r`)).rows).toEqual(
+      originalRuns,
+    );
     const journal = (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows;
     expect(journal.slice(0, originalJournal.length)).toEqual(originalJournal);
     const indexes = (

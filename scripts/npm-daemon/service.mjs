@@ -130,8 +130,8 @@ export function manageService({
         const res = execImpl("launchctl", ["list", def.name]);
         active = res.status === 0;
       } else if (platform === "win32") {
-        const res = execImpl("schtasks", ["/Query", "/TN", def.name]);
-        active = res.status === 0;
+        const res = execImpl("schtasks", ["/Query", "/TN", def.name, "/FO", "LIST"]);
+        active = res.status === 0 && /Status:\s*Running/i.test(res.stdout ?? "");
       }
     }
     const result = { manager: def.manager, name: def.name, installed, active, filePath: def.filePath };
@@ -170,6 +170,13 @@ export function manageService({
         `"${def.filePath}"`,
       ]);
       if (res.status !== 0) throw Error("Could not register Windows user scheduled task ArtooDaemon.");
+      const started = execImpl("schtasks", ["/Run", "/TN", def.name]);
+      if (started.status !== 0) {
+        output(
+          `Installed user service ${def.name} (${def.manager}), but could not start it immediately. Run artood start or log out and back in.\\n`,
+        );
+        return { installed: true, started: false, manager: def.manager, filePath: def.filePath };
+      }
     }
     output(`Installed user service ${def.name} (${def.manager}).\n`);
     return { installed: true, started: true, manager: def.manager, filePath: def.filePath };

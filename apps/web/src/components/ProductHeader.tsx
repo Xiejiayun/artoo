@@ -1,6 +1,7 @@
 import { ChevronRight, FolderOpen, Menu, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
+import { useMvpMode } from "../app/featureFlags.js";
 import { useProject } from "../app/useProject.js";
 import { useGoalContext } from "../app/useGoalContext.js";
 import { NotificationsButton } from "./NotificationsPanel.js";
@@ -40,8 +41,10 @@ export function ProductHeader({
   onToggleDetails: () => void;
   connectionIndicator?: ReactNode;
 }): React.ReactNode {
+  const mvpMode = useMvpMode();
   const { pathname, search } = useLocation();
   const { project, bootstrap } = useProject();
+  const visibleTabs = mvpMode ? TABS.filter((tab) => tab.to !== "/release") : TABS;
   const title = /^\/agents\/[^/]+\/history$/.test(pathname) ? "Agent history" : TITLES[pathname];
   const { goal } = useGoalContext(
     pathname === "/goals" || pathname === "/release",
@@ -76,7 +79,7 @@ export function ProductHeader({
       </div>
       {!title && (
         <nav className="os-tabs" aria-label="Project views">
-          {TABS.map((tab) => (
+          {visibleTabs.map((tab) => (
             <NavLink
               key={tab.to}
               to={destination(tab.to)}

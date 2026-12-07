@@ -188,6 +188,73 @@ test("initPrivateDirs requires --confirm, creates 0700 directories, and rejects 
 
   const state2 = join(root, "state2");
   mkdirSync(state2, { mode: 0o700 });
-  symlinkSync(workspace, join(state2, "private"));
+  symlinkSync(workspace, join(state2, "private"), process.platform === "win32" ? "junction" : "dir");
   assert.throws(() => initPrivateDirs({ args: ["--confirm"], env: { ARTOO_HOME: state2 } }), /symlink/);
+});
+
+test("manageService on win32 registers, starts, queries status accurately, and uninstalls", (t) => {
+  const root = tempDir(t);
+  const state = join(root, "state");
+  const pkg = join(root, "pkg");
+  const home = join(root, "home");
+  mkdirSync(join(pkg, "bin"), { recursive: true });
+  mkdirSync(home, { recursive: true });
+  const calls = [];
+  let runSucceeds = true;
+  let running = true;
+  const execImpl = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "schtasks" && args[0] === "/Create") return { status: 0, stdout: "SUCCESS\n" };
+    if (cmd === "schtasks" && args[0] === "/Run") return { status: runSucceeds ? 0 : 1, stdout: "" };
+    if (cmd === "schtasks" && args[0] === "/Query") {
+      return { status: 0, stdout: `TaskName: \\ArtooDaemon\nStatus: ${running ? "Running" : "Ready"}\n` };
+    }
+    if (cmd === "schtasks" && args[0] === "/Delete") return { status: 0, stdout: "" };
+    return { status: 1, stdout: "" };
+  };
+  const env = { ARTOO_HOME: state };
+  const installed = manageService({ action: "install", env, packageDirectory: pkg, platform: "win32", home, execImpl });
+  assert.equal(installed.installed, true);
+  assert.equal(installed.started, true);
+  assert.ok(calls.some((c) => c[0] === "schtasks" && c[1] === "/Create"));
+  assert.ok(calls.some((c) => c[0] === "schtasks" && c[1] === "/Run"));
+
+  const activeStatus = manageService({
+    action: "status",
+    env,
+    packageDirectory: pkg,
+    platform: "win32",
+    home,
+    execImpl,
+  });
+  assert.equal(activeStatus.installed, true);
+  assert.equal(activeStatus.active, true);
+
+  running = false;
+  const inactiveStatus = manageService({
+    action: "status",
+    env,
+    packageDirectory: pkg,
+    platform: "win32",
+    home,
+    execImpl,
+  });
+  assert.equal(inactiveStatus.installed, true);
+  assert.equal(inactiveStatus.active, false);
+
+  runSucceeds = false;
+  const notStarted = manageService({
+    action: "install",
+    env,
+    packageDirectory: pkg,
+    platform: "win32",
+    home,
+    execImpl,
+  });
+  assert.equal(notStarted.installed, true);
+  assert.equal(notStarted.started, false);
+
+  const removed = manageService({ action: "uninstall", env, packageDirectory: pkg, platform: "win32", home, execImpl });
+  assert.equal(removed.uninstalled, true);
+  assert.equal(existsSync(installed.filePath), false);
 });

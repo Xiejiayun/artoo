@@ -98,6 +98,10 @@ import type {
   AgentHistoryPage,
   AgentHistoryDetail,
   SingleTurnTextRuntimeId,
+  CreateComputerInstanceRequest,
+  PatchAgentInstanceRequest,
+  ProvisionTeamMemberRequest,
+  TeamPresetV1,
 } from "@artoo/domain";
 
 import type {
@@ -716,18 +720,7 @@ export class ApiClient {
       body: { version: 1, expected_revision: expectedRevision, policy },
     });
   }
-  registerAgent(
-    computerId: string,
-    body: {
-      project_id?: string | null;
-      runtime: string;
-      workspace_root: string;
-      agent_id?: string;
-      display_name?: string;
-      capabilities?: string[];
-    },
-    key: string,
-  ): Promise<unknown> {
+  registerAgent(computerId: string, body: CreateComputerInstanceRequest, key: string): Promise<unknown> {
     return this.request("POST", `/computers/${encodeURIComponent(computerId)}/instances`, {
       body,
       idempotencyKey: key,
@@ -758,17 +751,23 @@ export class ApiClient {
   }
   provisionProjectTeam(
     projectId: string,
-    members: Array<{
-      computer_id: string;
-      runtime: string;
-      agent_id?: string;
-      display_name?: string;
-      kind?: string;
-      workspace_root?: string;
-    }>,
-  ): Promise<{ agents: Agent[]; agent_instances: AgentInstance[] }> {
+    members: ProvisionTeamMemberRequest[],
+  ): Promise<{ agents: Agent[]; agent_instances: AgentInstance[]; squad?: ProjectSquadV1 }> {
     return this.request("POST", `/projects/${encodeURIComponent(projectId)}/team/provision`, {
       body: { members },
+    });
+  }
+  listTeamPresets(): Promise<{ presets: TeamPresetV1[] }> {
+    return this.request("GET", "/team-presets");
+  }
+  updateAgentInstance(
+    id: string,
+    body: PatchAgentInstanceRequest,
+    key?: string,
+  ): Promise<{ agent_instance: AgentInstance }> {
+    return this.request("PATCH", `/agent-instances/${encodeURIComponent(id)}`, {
+      body,
+      ...(key ? { idempotencyKey: key } : {}),
     });
   }
   setAgentEnabled(id: string, enabled: boolean, key: string): Promise<unknown> {

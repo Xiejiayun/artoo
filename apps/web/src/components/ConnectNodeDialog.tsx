@@ -51,11 +51,13 @@ export function ConnectNodeDialog({
   open,
   onClose,
   onCreateInstance,
+  onSetupTeam,
   onViewMachines,
 }: {
   open: boolean;
   onClose: () => void;
   onCreateInstance?: (computerId: string) => void;
+  onSetupTeam?: (computerId: string) => void;
   onViewMachines?: () => void;
 }): React.ReactNode {
   const api = useApi();
@@ -87,12 +89,17 @@ export function ConnectNodeDialog({
     !claimed && (progress.data?.pairing.status === "expired" || (Number.isFinite(expiresAt) && now >= expiresAt));
   const canEnroll = ["owner", "admin"].includes(bootstrap.data?.user.role ?? "");
   const daemonConfig = bootstrap.data?.daemon_connect;
-  const supportedPlatforms = daemonConfig?.supported_platforms ?? (["windows", "linux", "macos"] as const);
+  const supportedPlatforms: readonly ("windows" | "linux" | "macos")[] = daemonConfig?.supported_platforms?.length
+    ? daemonConfig.supported_platforms
+    : ["windows"];
+  const effectivePlatform: DevicePlatform = (supportedPlatforms as readonly string[]).includes(platform)
+    ? platform
+    : (supportedPlatforms[0] ?? "windows");
   let command = "",
     commandError: Error | null = null;
   if (pairing.data && !claimed && !expired && !cancelled) {
     try {
-      command = daemonConnectCommand(window.location.origin, pairing.data.code, platform, {
+      command = daemonConnectCommand(window.location.origin, pairing.data.code, effectivePlatform, {
         packageName: daemonConfig?.package_name,
         version: daemonConfig?.package_version,
       });
@@ -157,7 +164,7 @@ export function ConnectNodeDialog({
           <>
             <Select
               label="Target operating system"
-              value={platform}
+              value={effectivePlatform}
               disabled={pairing.isPending}
               onChange={(event) => setPlatform(event.target.value as DevicePlatform)}
             >
@@ -168,8 +175,9 @@ export function ConnectNodeDialog({
               ))}
             </Select>
             <p className="connect-node__hint">
-              Requires Node.js 24+ and npm 11+. The command installs the official npm package, discovers your Codex and
-              Claude CLIs, and starts ARTOO in the background.
+              Requires Windows x64, Node.js 24+, and npm 11+. Installs the official npm package, discovers installed
+              local Agent CLIs (Codex, Antigravity, GitHub Copilot, and compatible Claude Code), and starts ARTOO in the
+              background.
             </p>
             <p className="connect-node__access">
               This connects the machine to your account. Tasks can use its selected workspace; the default is{" "}
@@ -247,17 +255,31 @@ export function ConnectNodeDialog({
             <h3>{machine.display_name} is connected</h3>
             {canEnroll ? (
               <>
-                <p>Choose an existing Agent and give it a workspace on this machine.</p>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    const id = computerId!;
-                    close();
-                    onCreateInstance?.(id);
-                  }}
-                >
-                  Create an instance
-                </Button>
+                <p>Provision a recommended multi-CLI Agent team or create a single instance on this Windows machine.</p>
+                <div className="action-row">
+                  {onSetupTeam && (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        const id = computerId!;
+                        close();
+                        onSetupTeam(id);
+                      }}
+                    >
+                      Set up Agent Team
+                    </Button>
+                  )}
+                  <Button
+                    variant={onSetupTeam ? "secondary" : "primary"}
+                    onClick={() => {
+                      const id = computerId!;
+                      close();
+                      onCreateInstance?.(id);
+                    }}
+                  >
+                    Create an instance
+                  </Button>
+                </div>
               </>
             ) : (
               <>

@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Bot, Laptop, Monitor, Plus, RefreshCw, SearchX, type LucideIcon } from "lucide-react";
+import { Bot, Laptop, Monitor, Plus, RefreshCw, SearchX, Sparkles, type LucideIcon } from "lucide-react";
 import {
   isSingleTurnTextRuntime,
   type CliConnectionVerificationOutcomeV1,
@@ -10,12 +10,20 @@ import {
   type SingleTurnTextRuntimeId,
 } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
+import {
+  PRIMARY_CLI_RUNTIMES,
+  instanceExecutionConfig,
+  runtimeDisplayName,
+  workspaceAccessLabel,
+} from "../app/agentPresets.js";
+import { useMvpMode } from "../app/featureFlags.js";
 import { useDaemons } from "../app/useDaemons.js";
 import { usePollMs } from "../app/RealtimeContext.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { Badge, Button, EmptyState, ErrorState, Icon, SearchInput, Select, Skeleton, type Tone } from "../ui/index.js";
 import { AgentEnabledControl, AgentRegistration } from "./InventorySetup.js";
+import { AgentInstanceConfigEditor } from "./AgentInstanceConfigEditor.js";
 import { AgentProjectControl } from "./AgentProjectControl.js";
 import { AgentWorkspaceAllocation } from "./AgentWorkspaceAllocation.js";
 import { AgentSkills, SkillCatalogPage, agentSkillSearchText, useSkillInventory } from "./SkillInventory.js";
@@ -28,6 +36,7 @@ import { ComputerAdmissionControl } from "./ComputerAdmissionControl.js";
 import { LogicalAgentEditor } from "./LogicalAgentEditor.js";
 import { ProjectSquadEditor } from "./ProjectSquadEditor.js";
 import { SchedulingPolicyEditor } from "./SchedulingPolicyEditor.js";
+import { TeamPresetModal } from "./TeamPresetModal.js";
 import "../ui/resource-management.css";
 import "./machine-management.css";
 
@@ -165,22 +174,22 @@ function InventoryLoading({ label }: { label: string }): React.ReactNode {
 function cliInstallLabel(status: CliDiscoveryEntryV1["install_status"]): string {
   switch (status) {
     case "installed":
-      return "已安装";
+      return "Installed";
     case "unverified_entrypoint":
-      return "入口未确认";
+      return "Unverified entrypoint";
     case "missing":
-      return "未安装";
+      return "Not installed";
   }
 }
 
 function runtimeTierLabel(tier?: CliDiscoveryEntryV1["runtime_tier"]): string | null {
   switch (tier) {
     case "tier1_readonly":
-      return "Tier 1 · 只读分析/评审";
+      return "Tier 1 · Read-only / Single-turn";
     case "tier2_workspace_rw":
-      return "Tier 2 · 工作区读写";
+      return "Tier 2 · Workspace RW";
     case "tier3_protected_executor":
-      return "Tier 3 · 受保护执行器";
+      return "Tier 3 · Protected executor";
     default:
       return null;
   }
@@ -189,17 +198,17 @@ function runtimeTierLabel(tier?: CliDiscoveryEntryV1["runtime_tier"]): string | 
 function cliExecutionLabel(status: CliDiscoveryEntryV1["execution_status"]): string {
   switch (status) {
     case "existing_runtime":
-      return "既有运行时";
+      return "Workspace runtime";
     case "ready_single_turn":
-      return "已就绪 · 仅手动单轮";
+      return "Ready · Manual single-turn";
     case "installed_unverified":
-      return "已安装，未验证";
+      return "Installed, unverified";
     case "unsupported":
-      return "暂不支持执行";
+      return "Execution unsupported";
     case "disabled":
-      return "未启用";
+      return "Disabled";
     case "unavailable":
-      return "不可用";
+      return "Unavailable";
   }
 }
 
@@ -261,7 +270,7 @@ function CliDiscoveryPanel({
   return (
     <section className="resource-runtimes" aria-label={`${computerName} CLI discovery`}>
       <div className="resource-section-heading">
-        <h3>本机已发现 CLI</h3>
+        <h3>Discovered local CLIs</h3>
         {cliDiscovery && <span>{cliDiscovery.entries.length}</span>}
         {isAdmin && (
           <Button
@@ -273,7 +282,7 @@ function CliDiscoveryPanel({
               refreshMutation.mutate();
             }}
           >
-            刷新发现
+            Refresh discovery
           </Button>
         )}
       </div>
@@ -284,14 +293,20 @@ function CliDiscoveryPanel({
       )}
       {lastOutcome && (
         <p className="resource-muted" role="status">
-          {lastOutcome.runtime} 验证结果：{lastOutcome.message}
+          {lastOutcome.runtime} verification result: {lastOutcome.message}
         </p>
       )}
       {isAdmin && pendingVerify && (
-        <div className="agent-selection" style={{ flex: "1 0 100%" }} role="region" aria-label="确认验证连接">
+        <div
+          className="agent-selection"
+          style={{ flex: "1 0 100%" }}
+          role="region"
+          aria-label="Confirm connection verification"
+        >
           <p>
-            即将验证 <strong>{pendingEntry?.display_name ?? pendingVerify}</strong>
-            ：该操作会向 Provider 发送一条固定、不含项目数据的请求，可能产生费用。验证通过不代表授予读写代码权限。
+            About to verify <strong>{pendingEntry?.display_name ?? pendingVerify}</strong>: this sends a fixed probe
+            request without project data to the provider and may incur usage cost. Verification does not grant workspace
+            write access.
           </p>
           <div className="action-row">
             <Button
@@ -304,16 +319,18 @@ function CliDiscoveryPanel({
                 verifyMutation.mutate(runtime);
               }}
             >
-              确认验证
+              Confirm verification
             </Button>
             <Button size="sm" onClick={() => setPendingVerify(null)}>
-              取消
+              Cancel
             </Button>
           </div>
         </div>
       )}
       {!isLoading && !cliDiscovery ? (
-        <p className="resource-muted">未上报本机 CLI 发现信息（旧版节点或尚未收到本次会话心跳）</p>
+        <p className="resource-muted">
+          Local CLI discovery not reported yet (older node or no heartbeat received in this session).
+        </p>
       ) : null}
       {cliDiscovery && (
         <ul className="resource-runtime-list">
@@ -322,8 +339,10 @@ function CliDiscoveryPanel({
               <div>
                 <strong>{entry.display_name}</strong>
                 <span>
-                  {cliInstallLabel(entry.install_status)} · {entry.version || "版本未报告"} · {entry.reason}
-                  {entry.reason_code === "auth_required" ? "（请在本机终端执行登录认证后点击「重新验证」）" : ""}
+                  {cliInstallLabel(entry.install_status)} · {entry.version || "Version not reported"} · {entry.reason}
+                  {entry.reason_code === "auth_required"
+                    ? " (Sign in via your local terminal, then click Re-verify.)"
+                    : ""}
                 </span>
               </div>
               <div className="action-row">
@@ -336,7 +355,7 @@ function CliDiscoveryPanel({
                     disabled={verifyMutation.isPending}
                     onClick={() => setPendingVerify(entry.id as SingleTurnTextRuntimeId)}
                   >
-                    {entry.execution_status === "ready_single_turn" ? "重新验证" : "验证连接"}
+                    {entry.execution_status === "ready_single_turn" ? "Re-verify" : "Verify connection"}
                   </Button>
                 )}
               </div>
@@ -350,9 +369,11 @@ function CliDiscoveryPanel({
 
 export function ComputersPage(): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const [params, setParams] = useSearchParams();
   const connectOpen = params.get("connect") === "1";
   const [createOnMachine, setCreateOnMachine] = useState<string | null>(null);
+  const [teamSetupComputerId, setTeamSetupComputerId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const poll10s = usePollMs(10000);
   const bootstrap = useQuery({
@@ -429,10 +450,10 @@ export function ComputersPage(): React.ReactNode {
           </span>
         </div>
         <div className="machines-runtime-summary" aria-label="Installed runtimes by machine">
-          {["codex", "claude-code"].map((kind) => (
+          {PRIMARY_CLI_RUNTIMES.map((kind) => (
             <span key={kind}>
               <span className="runtime-dot" aria-hidden="true" />
-              {kind === "codex" ? "Codex" : "Claude Code"}
+              {runtimeDisplayName(kind)}
               <strong>
                 {runtimeQueries.some((result) => !result.data || result.isError)
                   ? "—"
@@ -492,7 +513,7 @@ export function ComputersPage(): React.ReactNode {
                   </p>
                 )}
                 <ComputerAdmissionControl computerId={computer.id} role={bootstrap.data!.user.role} />
-                <SchedulingPolicyEditor kind="computer" id={computer.id} bootstrap={bootstrap.data!} />
+                {!mvpMode && <SchedulingPolicyEditor kind="computer" id={computer.id} bootstrap={bootstrap.data!} />}
                 <section className="resource-runtimes" aria-label={`${computer.display_name} runtimes`}>
                   <div className="resource-section-heading">
                     <h3>Installed runtimes</h3>
@@ -540,6 +561,7 @@ export function ComputersPage(): React.ReactNode {
                         computerId={computer.id}
                         computerName={computer.display_name}
                         runtimes={runtimes}
+                        cliDiscovery={runtimeQuery?.data?.cli_discovery}
                         allowedRoots={folders}
                         preferredAgentId={params.get("agent") ?? undefined}
                         openRequest={createOnMachine === computer.id || params.get("create") === computer.id}
@@ -620,20 +642,31 @@ export function ComputersPage(): React.ReactNode {
       <ConnectNodeDialog
         open={connectOpen}
         onClose={closeConnect}
+        onSetupTeam={(id) => setTeamSetupComputerId(id)}
         onCreateInstance={(id) => {
           setSearch("");
           setCreateOnMachine(id);
         }}
       />
+      {bootstrap.data && (
+        <TeamPresetModal
+          open={teamSetupComputerId !== null}
+          onClose={() => setTeamSetupComputerId(null)}
+          bootstrap={bootstrap.data}
+          defaultComputerId={teamSetupComputerId ?? undefined}
+        />
+      )}
     </section>
   );
 }
 export function AgentsPage(): React.ReactNode {
   const api = useApi();
+  const mvpMode = useMvpMode();
   const [params, setParams] = useSearchParams();
   const selectedInstance = params.get("instance");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [presetOpen, setPresetOpen] = useState(false);
   const bootstrap = useQuery({
     queryKey: queryKeys.bootstrap,
     queryFn: () => api.bootstrap(),
@@ -701,6 +734,11 @@ export function AgentsPage(): React.ReactNode {
     <section className="inventory-page resources-page agents-page" aria-label="Agents">
       <ResourceHeader title="Agents" description="Reusable teammates, with an instance wherever they work." icon={Bot}>
         <LogicalAgentEditor role={role} />
+        {["owner", "admin"].includes(role) && (
+          <Button variant="secondary" iconLeft={Sparkles} onClick={() => setPresetOpen(true)}>
+            Recommended Team Preset
+          </Button>
+        )}
         {["owner", "admin"].includes(role) && (
           <Link className="ui-btn ui-btn--secondary ui-btn--md" to="/computers">
             <Plus size={16} aria-hidden="true" />
@@ -773,7 +811,7 @@ export function AgentsPage(): React.ReactNode {
                 View history
               </Link>
               <LogicalAgentEditor agentId={agent.id} role={role} />
-              <SchedulingPolicyEditor kind="agent" id={agent.id} bootstrap={bootstrap.data!} />
+              {!mvpMode && <SchedulingPolicyEditor kind="agent" id={agent.id} bootstrap={bootstrap.data!} />}
               {(agent.lifecycle || ["owner", "admin"].includes(role)) && (
                 <details className="resource-details agent-library__details">
                   <summary>Agent details</summary>
@@ -866,7 +904,12 @@ export function AgentsPage(): React.ReactNode {
               const agent = agents.get(instance.agent_id),
                 computer = computers.get(instance.computer_id),
                 model = models.get(instance.model_profile_id ?? ""),
-                effort = efforts.get(instance.effort_profile_id ?? "");
+                effort = efforts.get(instance.effort_profile_id ?? ""),
+                execConfig = instanceExecutionConfig(instance);
+              const resolvedModel = execConfig?.model ?? model?.name ?? "CLI default";
+              const resolvedEffort =
+                execConfig?.thinking_effort ??
+                (effort ? `${effort.effort} · ${effort.max_runtime_minutes}m limit` : "CLI default");
               return (
                 <article key={instance.id} aria-label={agent?.display_name ?? instance.id} className="resource-card">
                   <header className="resource-card__header">
@@ -900,11 +943,15 @@ export function AgentsPage(): React.ReactNode {
                   <dl className="resource-highlights">
                     <div>
                       <dt>Model</dt>
-                      <dd>{model?.name ?? "Not configured"}</dd>
+                      <dd>{resolvedModel}</dd>
                     </div>
                     <div>
                       <dt>Effort</dt>
-                      <dd>{effort ? `${effort.effort} · ${effort.max_runtime_minutes}m limit` : "Not configured"}</dd>
+                      <dd>{resolvedEffort}</dd>
+                    </div>
+                    <div>
+                      <dt>Workspace access</dt>
+                      <dd>{workspaceAccessLabel(execConfig?.workspace_access)}</dd>
                     </div>
                   </dl>
                   <ul className="resource-chips" aria-label="Agent capabilities">
@@ -944,6 +991,7 @@ export function AgentsPage(): React.ReactNode {
                   />
                   <ResourceLifetime lifecycle={instance.lifecycle} />
                   <footer className="resource-card__footer">
+                    <AgentInstanceConfigEditor instance={instance} agentName={agent?.display_name} role={role} />
                     <Link
                       className="ui-btn ui-btn--secondary ui-btn--sm"
                       to={`/agents/${encodeURIComponent(instance.agent_id)}/history?instance_id=${encodeURIComponent(instance.id)}`}
@@ -964,6 +1012,12 @@ export function AgentsPage(): React.ReactNode {
           </div>
         )}
       </section>
+      <TeamPresetModal
+        open={presetOpen}
+        onClose={() => setPresetOpen(false)}
+        bootstrap={bootstrap.data}
+        defaultProjectId={squadProjectId}
+      />
     </section>
   );
 }

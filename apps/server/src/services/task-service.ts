@@ -22,8 +22,10 @@ import {
   DaemonConnectConfigV1Schema,
   ID_PREFIXES,
   MAX_MESSAGE_VISIBILITY_BATCH_LIMIT,
+  NodeHostPlatformSchema,
   type DaemonConnectConfigV1,
   type MessageSyncCapabilitiesV1,
+  type NodeHostPlatform,
   deriveResourceLifecycle,
   type PreparedGoalEntryV1,
   type Agent,
@@ -163,11 +165,18 @@ export async function bootstrap(
   });
   const rawDaemonVersion = process.env.ARTOO_DAEMON_PACKAGE_VERSION?.trim() || "0.1.0-rc.9";
   const rawDaemonName = process.env.ARTOO_DAEMON_PACKAGE_NAME?.trim() || "@jiayunxie/artood";
+  const envSupportedPlatforms = process.env.ARTOO_DAEMON_SUPPORTED_PLATFORMS?.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value): value is NodeHostPlatform => NodeHostPlatformSchema.safeParse(value).success);
+  const supportedPlatforms: NodeHostPlatform[] =
+    envSupportedPlatforms && envSupportedPlatforms.length > 0 ? [...new Set(envSupportedPlatforms)] : ["windows"];
   const parsedDaemonConnect = DaemonConnectConfigV1Schema.safeParse({
     version: 1,
     package_name: rawDaemonName,
     package_version: rawDaemonVersion,
-    supported_platforms: ["windows", "linux", "macos"],
+    supported_platforms: supportedPlatforms,
+    supported_architectures: ["x64"],
   });
   return {
     ...(goalEntry ? { goal_entry: goalEntry } : {}),

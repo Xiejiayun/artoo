@@ -86,6 +86,10 @@ export interface BuildTestServerOptions {
   desktopCors?: DesktopCorsOptions;
   /** Inject a node disconnect grace manager for WS reconnect tests. */
   graceWindow?: GraceWindowManager;
+  /** Toggle MVP mode in targeted tests. */
+  mvpMode?: boolean;
+  /** Toggle production 500 error sanitization in targeted tests. */
+  sanitizeInternalErrors?: boolean;
 }
 
 /** A fully wired server over an embedded, migrated, seeded database. */
@@ -134,6 +138,8 @@ export async function buildTestServer(options: BuildTestServerOptions = {}): Pro
     trustedProxies: options.trustedProxies,
     desktopCors: options.desktopCors,
     graceWindow: options.graceWindow,
+    mvpMode: options.mvpMode,
+    sanitizeInternalErrors: options.sanitizeInternalErrors,
   });
   options.onResourceAcquired?.({
     close: async () => {
