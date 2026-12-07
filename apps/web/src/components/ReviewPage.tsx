@@ -3,6 +3,7 @@ import { ArrowUpRight, CheckCheck, MessageSquare, ShieldCheck } from "lucide-rea
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
+import { useMvpMode } from "../app/featureFlags.js";
 import { useGoalContext } from "../app/useGoalContext.js";
 import { useProject } from "../app/useProject.js";
 import { useProjectControlView } from "../app/useProjectControlView.js";
@@ -19,6 +20,7 @@ import { ActionError } from "./ActionError.js";
 
 /** Human decisions use the existing versioned review owner; publication remains separate. */
 export function ReviewPage(): React.ReactNode {
+  const mvpMode = useMvpMode();
   const { bootstrap, project, projectId } = useProject();
   const context = useTaskContext();
   const goals = useGoalContext(false);
@@ -42,12 +44,14 @@ export function ReviewPage(): React.ReactNode {
           <h1>Review</h1>
           <p>Inspect recorded work, request another attempt, and accept the result with a durable decision.</p>
         </div>
-        <Link
-          className="os-secondary-link"
-          to={goals.goal ? `/release?goal=${encodeURIComponent(goals.goal.id)}` : "/release"}
-        >
-          Release evidence <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
+        {!mvpMode && (
+          <Link
+            className="os-secondary-link"
+            to={goals.goal ? `/release?goal=${encodeURIComponent(goals.goal.id)}` : "/release"}
+          >
+            Release evidence <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        )}
       </header>
       <div className="cowork-review-note">
         <CheckCheck size={16} aria-hidden="true" />

@@ -60,6 +60,7 @@ export function wireNodeDispatch(
   };
   ctx.getProductSourceRouting = (computerId) => nodeRegistry.get(computerId)?.getProductSourceRouting?.();
   // Resolve every query through the current binding; never cache by computer.
+  ctx.isNodeConnected = (computerId) => nodeRegistry.get(computerId) !== undefined;
   ctx.supportsExecutionFeature = (computerId, feature) =>
     nodeRegistry.get(computerId)?.supportsExecutionFeature(feature) ?? false;
   ctx.executionFeaturesForComputer = (computerId) => nodeRegistry.get(computerId)?.executionFeatures() ?? [];

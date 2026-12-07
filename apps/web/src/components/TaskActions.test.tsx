@@ -349,7 +349,7 @@ describe("execution approval assignment gate", () => {
       />,
       { client: fakeApi({ assignTask, bootstrap: async () => bootstrap }) },
     );
-    const copilotOpt = await screen.findByRole("option", { name: /Copilot Plain.*仅手动单轮/ });
+    const copilotOpt = await screen.findByRole("option", { name: /Copilot Plain.*manual single-turn only/ });
     expect(copilotOpt).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Assignment"), "instance_copilot");
     const checkbox = screen.getByRole("checkbox", { name: "Use an isolated Git worktree" });
@@ -377,9 +377,11 @@ describe("execution approval assignment gate", () => {
       />,
       { client: fakeApi({ assignTask, bootstrap: async () => bootstrap }) },
     );
-    await screen.findByRole("option", { name: /Copilot Plain.*仅手动单轮/ });
+    await screen.findByRole("option", { name: /Copilot Plain.*manual single-turn only/ });
     await userEvent.selectOptions(screen.getByLabelText("Assignment"), "instance_copilot");
-    expect(screen.getByRole("status")).toHaveTextContent(/仅支持无关联 Goal、无能力要求的独立纯文本任务/);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Single-turn text-only CLI runtimes only support standalone tasks/,
+    );
     expect(screen.getByRole("button", { name: "Assign" })).toBeDisabled();
   });
 
@@ -429,7 +431,7 @@ describe("execution approval assignment gate", () => {
         }),
       }),
     });
-    const offlineOpt = await screen.findByRole("option", { name: /Copilot Plain.*不可用（节点已离线）/ });
+    const offlineOpt = await screen.findByRole("option", { name: /Copilot Plain.*unavailable \(node offline\)/ });
     expect(offlineOpt).toBeDisabled();
     offlineView.unmount();
 
@@ -459,7 +461,7 @@ describe("execution approval assignment gate", () => {
                     execution_status: "installed_unverified",
                     version: "1.0.109",
                     reason_code: "verification_required",
-                    reason: "已安装，未验证",
+                    reason: "Installed, unverified",
                     can_verify: true,
                     can_dispatch: false,
                   },
@@ -471,7 +473,7 @@ describe("execution approval assignment gate", () => {
       }),
     });
     const unverifiedOpt = await screen.findByRole("option", {
-      name: /Copilot Plain.*不可用（未验证或执行资格已失效）/,
+      name: /Copilot Plain.*unavailable \(unverified or dispatch eligibility lost\)/,
     });
     expect(unverifiedOpt).toBeDisabled();
     unverifiedView.unmount();
@@ -506,7 +508,7 @@ describe("execution approval assignment gate", () => {
                     execution_status: "ready_single_turn",
                     version: "1.0.109",
                     reason_code: "single_turn_no_tools_only",
-                    reason: "已就绪 · 仅手动单轮",
+                    reason: "Ready · Manual single-turn",
                     can_verify: true,
                     can_dispatch: true,
                   },
@@ -517,7 +519,7 @@ describe("execution approval assignment gate", () => {
         }),
       }),
     });
-    const readyOpt = await screen.findByRole("option", { name: /Copilot Plain.*仅手动单轮/ });
+    const readyOpt = await screen.findByRole("option", { name: /Copilot Plain.*manual single-turn only/ });
     expect(readyOpt).toBeEnabled();
     await userEvent.selectOptions(screen.getByLabelText("Assignment"), "instance_copilot");
     expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
@@ -557,12 +559,128 @@ describe("execution approval assignment gate", () => {
     });
 
     expect(
-      await screen.findByRole("option", { name: /Copilot Plain.*不可用（未验证或执行资格已失效）/ }),
+      await screen.findByRole("option", {
+        name: /Copilot Plain.*unavailable \(unverified or dispatch eligibility lost\)/,
+      }),
     ).toBeDisabled();
     const assign = screen.getByRole("button", { name: "Assign" });
     expect(assign).toBeDisabled();
-    expect(assign).toHaveAccessibleDescription(/该单轮运行时实例当前不可用/);
+    expect(assign).toHaveAccessibleDescription(/This single-turn runtime instance is currently unavailable/);
     await userEvent.click(assign);
     expect(assignTask).not.toHaveBeenCalled();
+  });
+
+  it("unlocks workspace-capable copilot/agy runtimes and sends optional per-assignment model/effort overrides", async () => {
+    const user = userEvent.setup();
+    const bootstrap = bootstrapFixture();
+    bootstrap.agents.push({
+      id: "agent_agy",
+      organization_id: "org_default",
+      display_name: "Antigravity Coder",
+      kind: "coding",
+      status: "idle",
+      capabilities: ["code.read", "code.modify", "test.run"],
+      created_at: "2026-06-13T00:00:00Z",
+    });
+    bootstrap.agent_instances.push({
+      ...bootstrap.agent_instances[0]!,
+      id: "instance_agy",
+      agent_id: "agent_agy",
+      runtime: "agy",
+      execution_config: {
+        version: 1,
+        model: "gemini-4-neon",
+        thinking_effort: "high",
+        workspace_access: "workspace_rw",
+      },
+    });
+    const assignTask = vi
+      .fn()
+      .mockResolvedValue({ run: { id: "run_agy" }, scheduler_decision: { reason: "manual", score: 1 } });
+
+    renderWithProviders(
+      <TaskActions
+        task={taskFixture({
+          id: "task_feature",
+          title: "Build UI",
+          status: "ready",
+          required_capabilities: ["code.modify"],
+          goal_id: "goal_1",
+        })}
+        approvals={[]}
+      />,
+      {
+        client: fakeApi({
+          assignTask,
+          bootstrap: async () => bootstrap,
+          listDaemons: async () => ({
+            daemons: [
+              {
+                computer_id: "computer_local_mock",
+                display_name: "Local Mock",
+                status: "online",
+                connected: true,
+                last_heartbeat_at: "2026-12-07T00:00:00.000Z",
+                heartbeat_age_ms: 1000,
+                active_runs: 0,
+                runtimes: [
+                  {
+                    id: "rt_agy",
+                    organization_id: "org_default",
+                    computer_id: "computer_local_mock",
+                    runtime: "agy",
+                    version: "1.5.25",
+                    status: "available",
+                    capabilities: ["code.read", "code.modify", "code.review", "test.run"],
+                    last_seen_at: "2026-12-07T00:00:00.000Z",
+                  },
+                ],
+                cli_discovery: {
+                  version: 1,
+                  observed_at: "2026-12-07T00:00:00.000Z",
+                  entries: [
+                    {
+                      id: "agy",
+                      display_name: "Antigravity CLI",
+                      runtime_tier: "tier2_workspace_rw",
+                      install_status: "installed",
+                      execution_status: "existing_runtime",
+                      version: "1.5.25",
+                      reason_code: "existing_runtime",
+                      reason: "Workspace runtime ready",
+                      can_verify: false,
+                      can_dispatch: true,
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        }),
+      },
+    );
+
+    const agyOption = await screen.findByRole("option", { name: /Antigravity Coder.*gemini-4-neon \/ high/ });
+    expect(agyOption).toBeEnabled();
+    await user.selectOptions(screen.getByLabelText("Assignment"), "instance_agy");
+    expect(screen.getByRole("checkbox", { name: "Use an isolated Git worktree" })).toBeEnabled();
+
+    await user.click(screen.getByText("Model & effort override (optional)"));
+    await user.type(screen.getByLabelText("Override model"), "gemini-4-carbon");
+    await user.selectOptions(screen.getByLabelText("Override thinking effort"), "xhigh");
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+
+    await waitFor(() =>
+      expect(assignTask).toHaveBeenCalledWith(
+        "task_feature",
+        {
+          mode: "manual",
+          agent_instance_id: "instance_agy",
+          model: "gemini-4-carbon",
+          thinking_effort: "xhigh",
+        },
+        expect.any(String),
+      ),
+    );
   });
 });

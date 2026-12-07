@@ -36,7 +36,10 @@ export function invalidationsForEvent(topic: string, event: EventEnvelope): Quer
   if (["computer.", "agent.", "daemon.", "device."].some((prefix) => event.type.startsWith(prefix)))
     keys.push(queryKeys.projectControlView());
 
-  if (event.type.startsWith("run.") && typeof event.run_id === "string") keys.push(queryKeys.runUsage(event.run_id));
+  if (event.type.startsWith("run.")) {
+    keys.push(queryKeys.agentHistoryRunPrefix);
+    if (typeof event.run_id === "string") keys.push(queryKeys.runUsage(event.run_id));
+  }
 
   if (typeof event.task_id === "string") {
     keys.push(queryKeys.task(event.task_id));

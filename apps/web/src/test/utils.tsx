@@ -22,6 +22,7 @@ import type {
 import { ApiClient } from "../api/client.js";
 import type { BootstrapResponse } from "../api/types.js";
 import { ApiProvider } from "../app/ApiContext.js";
+import { FeatureFlagsProvider } from "../app/featureFlags.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { SelectionProvider } from "../app/SelectionContext.js";
 import { ToastProvider } from "../ui/index.js";
@@ -342,19 +343,21 @@ export function auditBundleFixture(partial: Partial<TaskAuditBundle> = {}): Task
 
 export function renderWithProviders(
   ui: ReactElement,
-  options: { client: ApiClient; queryClient?: QueryClient; route?: string },
+  options: { client: ApiClient; queryClient?: QueryClient; route?: string; mvpMode?: boolean },
 ): RenderResult {
   const queryClient = options.queryClient ?? createTestQueryClient();
   fixtureQueryClients.set(options.client, queryClient);
   return render(
-    <MemoryRouter initialEntries={[options.route ?? "/"]}>
-      <QueryClientProvider client={queryClient}>
-        <ApiProvider client={options.client}>
-          <ToastProvider>
-            <SelectionProvider>{ui}</SelectionProvider>
-          </ToastProvider>
-        </ApiProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <FeatureFlagsProvider mvpMode={options.mvpMode}>
+      <MemoryRouter initialEntries={[options.route ?? "/"]}>
+        <QueryClientProvider client={queryClient}>
+          <ApiProvider client={options.client}>
+            <ToastProvider>
+              <SelectionProvider>{ui}</SelectionProvider>
+            </ToastProvider>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    </FeatureFlagsProvider>,
   );
 }

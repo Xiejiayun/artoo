@@ -59,6 +59,10 @@ properties:
             secretRef: artoo-pairing-pepper
           - name: ARTOO_EVENT_POLL_MS
             value: '1000'
+          - name: ARTOO_MVP_MODE
+            value: '1'
+          - name: ARTOO_AI_DATA_SHARING_POLICY
+            value: '{"mode":"external","providers":[{"id":"openai","name":"OpenAI (Codex CLI)","privacy_url":"https://openai.com/policies/privacy-policy"},{"id":"google","name":"Google (Antigravity CLI)","privacy_url":"https://policies.google.com/privacy"},{"id":"github","name":"GitHub (Copilot CLI)","privacy_url":"https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"},{"id":"anthropic","name":"Anthropic (Claude Code)","privacy_url":"https://www.anthropic.com/legal/privacy"}]}'
         probes:
           - type: Startup
             httpGet:

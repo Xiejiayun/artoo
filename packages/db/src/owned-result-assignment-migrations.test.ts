@@ -1,8 +1,7 @@
 import { PgliteDbClient } from "@artoo/storage";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
-import { runs } from "./schema.js";
 import { seedPreProjectSquads as seed } from "./migration-test-support.js";
 
 const now = "2026-11-05T00:00:00Z";
@@ -15,15 +14,6 @@ async function seedTask(client: PgliteDbClient) {
   await client.db.execute(sql`INSERT INTO tasks (id, organization_id, project_id, title, status, created_by_type, created_by_id, created_at, updated_at)
       VALUES ('task_owned', 'org_default', 'proj_artoo', 'Preserve the original assignment', 'ready', 'user', 'user_owner', ${now}, ${now})`);
 }
-const runDefaults = {
-  organizationId: "org_default",
-  taskId: "task_owned",
-  computerId: "computer_local_mock",
-  agentInstanceId: "instance_mock_coder",
-  runtimeId: "fixture",
-  status: "queued",
-  createdAt: now,
-};
 
 it("appends an opt-in nullable assignment without rewriting history or replaying the migration", async () => {
   const before = await loadMigrationStatements("0031_goal_planning_capabilities.sql");
@@ -52,18 +42,24 @@ it("appends an opt-in nullable assignment without rewriting history or replaying
     expect(
       (await client.db.execute(sql`SELECT to_jsonb(r) - 'owned_result_assignment' AS row FROM runs r`)).rows,
     ).toEqual(original);
-    expect((await client.db.select().from(runs))[0]!.ownedResultAssignment).toBeNull();
+    expect(
+      (await client.db.execute(sql`SELECT owned_result_assignment FROM runs WHERE id = 'run_history'`)).rows[0],
+    ).toEqual({ owned_result_assignment: null });
     const upgraded = (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows;
     expect(upgraded.slice(0, journal.length)).toEqual(journal);
     await client.migrate(after);
     expect((await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows).toEqual(
       upgraded,
     );
-    await client.db.insert(runs).values({ ...runDefaults, id: "run_ordinary" });
-    await client.db.update(runs).set({ status: "failed" }).where(eq(runs.id, "run_ordinary"));
-    expect((await client.db.select().from(runs).where(eq(runs.id, "run_ordinary")))[0]).toMatchObject({
+    await client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, created_at)
+      VALUES ('run_ordinary', 'org_default', 'task_owned', 'computer_local_mock', 'instance_mock_coder', 'fixture', 'queued', ${now})`);
+    await client.db.execute(sql`UPDATE runs SET status = 'failed' WHERE id = 'run_ordinary'`);
+    expect(
+      (await client.db.execute(sql`SELECT status, owned_result_assignment FROM runs WHERE id = 'run_ordinary'`))
+        .rows[0],
+    ).toEqual({
       status: "failed",
-      ownedResultAssignment: null,
+      owned_result_assignment: null,
     });
   } finally {
     await client.close();
@@ -86,49 +82,48 @@ it("requires a version-1 allocated assignment at insertion and prevents replacem
       ).rejects.toThrow();
     }
     await expect(
-      client.db
-        .insert(runs)
-        .values({ ...runDefaults, id: "run_missing_allocation", ownedResultAssignment: assignment }),
+      client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, owned_result_assignment, created_at)
+        VALUES ('run_missing_allocation', 'org_default', 'task_owned', 'computer_local_mock', 'instance_mock_coder', 'fixture', 'queued', ${JSON.stringify(assignment)}::jsonb, ${now})`),
     ).rejects.toThrow();
     await expect(
-      client.db.insert(runs).values({
-        ...runDefaults,
-        id: "run_mixed",
-        workspaceAllocation: allocation,
-        verificationRequirement: { version: 1 },
-        ownedResultAssignment: assignment,
-      }),
+      client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, workspace_allocation, verification_requirement, owned_result_assignment, created_at)
+        VALUES ('run_mixed', 'org_default', 'task_owned', 'computer_local_mock', 'instance_mock_coder', 'fixture', 'queued', ${JSON.stringify(allocation)}::jsonb, '{"version":1}'::jsonb, ${JSON.stringify(assignment)}::jsonb, ${now})`),
     ).rejects.toThrow();
-    await client.db
-      .insert(runs)
-      .values({ ...runDefaults, id: "run_owned", workspaceAllocation: allocation, ownedResultAssignment: assignment });
-    await client.db.insert(runs).values({ ...runDefaults, id: "run_legacy", workspaceAllocation: allocation });
-    for (const value of [null, { ...assignment, fixture: "replacement" }]) {
-      await expect(
-        client.db.update(runs).set({ ownedResultAssignment: value }).where(eq(runs.id, "run_owned")),
-      ).rejects.toThrow();
-    }
+    await client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, workspace_allocation, owned_result_assignment, created_at)
+      VALUES ('run_owned', 'org_default', 'task_owned', 'computer_local_mock', 'instance_mock_coder', 'fixture', 'queued', ${JSON.stringify(allocation)}::jsonb, ${JSON.stringify(assignment)}::jsonb, ${now})`);
+    await client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, workspace_allocation, created_at)
+      VALUES ('run_legacy', 'org_default', 'task_owned', 'computer_local_mock', 'instance_mock_coder', 'fixture', 'queued', ${JSON.stringify(allocation)}::jsonb, ${now})`);
     await expect(
-      client.db.update(runs).set({ ownedResultAssignment: assignment }).where(eq(runs.id, "run_legacy")),
+      client.db.execute(sql`UPDATE runs SET owned_result_assignment = NULL WHERE id = 'run_owned'`),
     ).rejects.toThrow();
     await expect(
-      client.db.update(runs).set({ workspaceAllocation: null }).where(eq(runs.id, "run_owned")),
+      client.db.execute(
+        sql`UPDATE runs SET owned_result_assignment = ${JSON.stringify({ ...assignment, fixture: "replacement" })}::jsonb WHERE id = 'run_owned'`,
+      ),
     ).rejects.toThrow();
     await expect(
-      client.db
-        .update(runs)
-        .set({ verificationRequirement: { version: 1 } })
-        .where(eq(runs.id, "run_owned")),
+      client.db.execute(
+        sql`UPDATE runs SET owned_result_assignment = ${JSON.stringify(assignment)}::jsonb WHERE id = 'run_legacy'`,
+      ),
     ).rejects.toThrow();
-    await client.db
-      .update(runs)
-      .set({ ownedResultAssignment: assignment, status: "running" })
-      .where(eq(runs.id, "run_owned"));
-    expect((await client.db.select().from(runs).where(eq(runs.id, "run_owned")))[0]).toMatchObject({
+    await expect(
+      client.db.execute(sql`UPDATE runs SET workspace_allocation = NULL WHERE id = 'run_owned'`),
+    ).rejects.toThrow();
+    await expect(
+      client.db.execute(sql`UPDATE runs SET verification_requirement = '{"version":1}'::jsonb WHERE id = 'run_owned'`),
+    ).rejects.toThrow();
+    await client.db.execute(
+      sql`UPDATE runs SET owned_result_assignment = ${JSON.stringify(assignment)}::jsonb, status = 'running' WHERE id = 'run_owned'`,
+    );
+    expect(
+      (await client.db.execute(sql`SELECT status, owned_result_assignment FROM runs WHERE id = 'run_owned'`)).rows[0],
+    ).toEqual({
       status: "running",
-      ownedResultAssignment: assignment,
+      owned_result_assignment: assignment,
     });
-    expect((await client.db.select().from(runs).where(eq(runs.id, "run_legacy")))[0]!.ownedResultAssignment).toBeNull();
+    expect(
+      (await client.db.execute(sql`SELECT owned_result_assignment FROM runs WHERE id = 'run_legacy'`)).rows[0],
+    ).toEqual({ owned_result_assignment: null });
   } finally {
     await client.close();
   }

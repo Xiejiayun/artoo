@@ -1,11 +1,11 @@
 import type { RuntimeRegistration } from "./adapter-registry.js";
-import { createProcessAdapter, type ArtifactSpec } from "./process-adapter.js";
+import { createProcessAdapter, type ArtifactSpec, type ExecutionArgsContext } from "./process-adapter.js";
 import type { ProcessOutputFormat } from "./structured-output.js";
 import { fileURLToPath } from "node:url";
 import type { ResearchOptions } from "./research.js";
 import type { PreparedProductBootstrapGit } from "./product-bootstrap-git.js";
 import type { PreparedWindowsProcessBackend } from "./owned/windows-owned-process.js";
-import { PRODUCT_VERIFICATION_LIFECYCLE_GUIDANCE } from "@artoo/domain";
+import { PRODUCT_VERIFICATION_LIFECYCLE_GUIDANCE, type ThinkingEffort } from "@artoo/domain";
 
 /**
  * Runtime presets: ready-to-register {@link RuntimeRegistration}s for the
@@ -31,6 +31,9 @@ export interface RuntimePresetOptions {
   outputFormat?: ProcessOutputFormat;
   /** Local operator settings, never taken from a task or server profile. */
   codex?: CodexSettings;
+  claude?: ClaudeSettings;
+  copilot?: CopilotSettings;
+  agy?: AgySettings;
   research?: ResearchOptions;
   initializeRepository?: boolean;
   productBootstrapGit?: PreparedProductBootstrapGit;
@@ -43,6 +46,101 @@ export interface CodexSettings {
   baseUrl?: string;
   /** Environment variable name only; the credential is never an argument. */
   apiKeyEnv?: string;
+}
+
+export interface ClaudeSettings {
+  binaryPath?: string;
+  permissionMode?: "dontAsk" | "acceptEdits" | "bypassPermissions";
+}
+
+export interface CopilotSettings {
+  binaryPath?: string;
+}
+
+export interface AgySettings {
+  binaryPath?: string;
+}
+
+const CLAUDE_SUPPORTED_EFFORTS = new Set<ThinkingEffort>(["low", "medium", "high", "max"]);
+const AGY_MODEL_EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh|max)$/i;
+
+function buildCodexExecutionArgs(local: CodexSettings | undefined, ctx: ExecutionArgsContext): string[] {
+  const exec = ctx.executionConfig;
+  if (!exec) return [];
+  const args: string[] = [];
+  if (exec.model) {
+    if (local?.baseUrl && local.model && exec.model !== local.model) {
+      throw new Error(
+        `codex model override '${exec.model}' conflicts with local custom Responses API provider pinned to '${local.model}'`,
+      );
+    }
+    args.push("-c", `model=${JSON.stringify(exec.model)}`);
+  }
+  if (exec.thinking_effort) {
+    args.push("-c", `model_reasoning_effort=${JSON.stringify(exec.thinking_effort)}`);
+  }
+  return args;
+}
+
+function buildClaudeExecutionArgs(ctx: ExecutionArgsContext): string[] {
+  const exec = ctx.executionConfig;
+  if (!exec) return [];
+  const args: string[] = [];
+  if (exec.model) {
+    args.push("--model", exec.model);
+  }
+  if (exec.thinking_effort) {
+    if (!CLAUDE_SUPPORTED_EFFORTS.has(exec.thinking_effort)) {
+      throw new Error(
+        `claude-code does not support thinking_effort '${exec.thinking_effort}' (supported: low, medium, high, max)`,
+      );
+    }
+    args.push("--effort", exec.thinking_effort);
+  }
+  return args;
+}
+
+function buildCopilotExecutionArgs(ctx: ExecutionArgsContext): string[] {
+  const exec = ctx.executionConfig;
+  if (!exec) return [];
+  if (exec.model?.toLowerCase() === "auto" && exec.thinking_effort) {
+    throw new Error(
+      `copilot model 'auto' does not support thinking_effort '${exec.thinking_effort}'; choose a specific model or leave model unset`,
+    );
+  }
+  const args: string[] = [];
+  if (exec.model) {
+    args.push("--model", exec.model);
+  }
+  if (exec.thinking_effort) {
+    args.push("--reasoning-effort", exec.thinking_effort);
+  }
+  return args;
+}
+
+function buildAgyExecutionArgs(ctx: ExecutionArgsContext): string[] {
+  const exec = ctx.executionConfig;
+  if (!exec) return [];
+  const args: string[] = [];
+  if (exec.model) {
+    const suffixMatch = AGY_MODEL_EFFORT_SUFFIX_RE.exec(exec.model);
+    if (suffixMatch && exec.thinking_effort) {
+      const embeddedEffort = suffixMatch[1]!.toLowerCase();
+      if (embeddedEffort !== exec.thinking_effort) {
+        throw new Error(
+          `agy model '${exec.model}' already specifies effort '${embeddedEffort}' and conflicts with thinking_effort '${exec.thinking_effort}'; use a base model ID (e.g. '${exec.model.slice(0, -suffixMatch[0].length)}') when setting thinking_effort`,
+        );
+      }
+      // Effort matches the model suffix; omit duplicate --effort because agy rejects combining them.
+      args.push("--model", exec.model);
+      return args;
+    }
+    args.push("--model", exec.model);
+  }
+  if (exec.thinking_effort) {
+    args.push("--effort", exec.thinking_effort);
+  }
+  return args;
 }
 
 const DEFAULT_ARTIFACTS: ArtifactSpec[] = [{ type: "patch", path: "changes.patch" }];
@@ -288,6 +386,12 @@ export function codexRuntime(options: RuntimePresetOptions): RuntimeRegistration
               readOnlyTaskPrompt(),
             ],
       outputFormat: options.outputFormat ?? (options.command ? "plain" : "codex-json"),
+      ...(options.command
+        ? {}
+        : {
+            buildExecutionArgs: (ctx) => buildCodexExecutionArgs(local, ctx),
+            executionArgsPlacement: "before_last" as const,
+          }),
       artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
       research: options.research,
       initializeRepository: options.initializeRepository,
@@ -299,6 +403,9 @@ export function codexRuntime(options: RuntimePresetOptions): RuntimeRegistration
 
 export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistration {
   const prompt = taskPrompt(options);
+  const claudeBin = options.claude?.binaryPath ?? "claude";
+  const permissionMode =
+    options.trustedExecution === true ? "bypassPermissions" : (options.claude?.permissionMode ?? "dontAsk");
   const isolatedSettings = [
     "--setting-sources",
     "user",
@@ -329,14 +436,14 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
       // Unattended runs fail closed on permission prompts by default. Full
       // bypass requires an explicit trusted-node operator opt-in.
       command: options.command ?? [
-        "claude",
+        claudeBin,
         "-p",
         prompt,
         "--output-format",
         "stream-json",
         "--verbose",
         "--permission-mode",
-        options.trustedExecution === true ? "bypassPermissions" : "dontAsk",
+        permissionMode,
         ...(options.research
           ? [
               "--mcp-config",
@@ -352,7 +459,7 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
       productCommand: options.command
         ? undefined
         : [
-            "claude",
+            claudeBin,
             "-p",
             productTaskPrompt(options),
             "--output-format",
@@ -374,7 +481,7 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
         (options.command
           ? undefined
           : [
-              "claude",
+              claudeBin,
               "-p",
               prompt,
               "--output-format",
@@ -393,7 +500,7 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
         options.command || options.discussionCommand
           ? undefined
           : [
-              "claude",
+              claudeBin,
               "-p",
               taskPrompt(options, CONTEXT_PAGES_PROMPT) + EVIDENCE_PROMPT,
               "--output-format",
@@ -414,7 +521,7 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
         options.command || options.discussionCommand
           ? undefined
           : [
-              "claude",
+              claudeBin,
               "-p",
               readOnlyTaskPrompt(),
               "--output-format",
@@ -432,6 +539,134 @@ export function claudeCodeRuntime(options: RuntimePresetOptions): RuntimeRegistr
               ...isolatedSettings,
             ],
       outputFormat: options.outputFormat ?? (options.command ? "plain" : "claude-json"),
+      ...(options.command
+        ? {}
+        : {
+            buildExecutionArgs: (ctx) => buildClaudeExecutionArgs(ctx),
+            executionArgsPlacement: "end" as const,
+          }),
+      artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
+      research: options.research,
+      initializeRepository: options.initializeRepository,
+      productBootstrapGit: options.productBootstrapGit,
+      windowsProcessBackend: options.windowsProcessBackend,
+    }),
+  };
+}
+
+export function copilotRuntime(options: RuntimePresetOptions): RuntimeRegistration {
+  const prompt = taskPrompt(options);
+  const copilotBin = options.copilot?.binaryPath ?? "copilot";
+  return {
+    runtime: "copilot",
+    capabilities: [
+      ...new Set([
+        ...(options.capabilities ?? [
+          "code.read",
+          "code.modify",
+          ...(!options.command || options.discussionCommand ? ["code.review"] : []),
+          ...(!options.command ? ["test.run"] : []),
+        ]),
+      ]),
+    ],
+    adapter: createProcessAdapter({
+      runtimeId: "copilot",
+      // Non-interactive workspace-scoped mode. Do NOT pass --allow-all / --yolo / --allow-all-paths
+      // so Copilot retains built-in `-C` workspace directory containment.
+      command: options.command ?? [
+        copilotBin,
+        "-p",
+        prompt,
+        "-C",
+        "{{workspace_root}}",
+        "--output-format",
+        "json",
+        "--stream",
+        "on",
+        "--no-ask-user",
+        "--no-auto-update",
+        "--no-color",
+        "--trust-folder",
+        "--allow-all-tools",
+      ],
+      discussionCommand:
+        options.discussionCommand ??
+        (options.command
+          ? undefined
+          : [
+              copilotBin,
+              "-p",
+              prompt,
+              "-C",
+              "{{workspace_root}}",
+              "--output-format",
+              "json",
+              "--stream",
+              "on",
+              "--no-ask-user",
+              "--no-auto-update",
+              "--no-color",
+              "--trust-folder",
+              "--deny-tool=shell",
+              "--deny-tool=write",
+            ]),
+      allowedRoots: options.allowedRoots,
+      outputFormat: options.outputFormat ?? (options.command ? "plain" : "copilot-json"),
+      ...(options.command
+        ? {}
+        : {
+            buildExecutionArgs: (ctx) => buildCopilotExecutionArgs(ctx),
+            executionArgsPlacement: "end" as const,
+          }),
+      artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
+      research: options.research,
+      initializeRepository: options.initializeRepository,
+      productBootstrapGit: options.productBootstrapGit,
+      windowsProcessBackend: options.windowsProcessBackend,
+    }),
+  };
+}
+
+export function agyRuntime(options: RuntimePresetOptions): RuntimeRegistration {
+  const prompt = taskPrompt(options);
+  const agyBin = options.agy?.binaryPath ?? "agy";
+  return {
+    runtime: "agy",
+    capabilities: [
+      ...new Set([
+        ...(options.capabilities ?? [
+          "code.read",
+          "code.modify",
+          ...(!options.command || options.discussionCommand ? ["code.review"] : []),
+          ...(!options.command ? ["test.run"] : []),
+        ]),
+      ]),
+    ],
+    adapter: createProcessAdapter({
+      runtimeId: "agy",
+      // agy runs in the adapter-set cwd (= workspace_root). Live Windows probe confirmed:
+      // `--dangerously-skip-permissions` is required for unattended headless file edits & shell commands,
+      // while `--mode plan` requires omitting `--disable-slash-commands` (slash-command expansion drives plan mode).
+      command: options.command ?? [
+        agyBin,
+        "-p",
+        prompt,
+        "--output-format",
+        "stream-json",
+        "--disable-slash-commands",
+        "--dangerously-skip-permissions",
+      ],
+      discussionCommand:
+        options.discussionCommand ??
+        (options.command ? undefined : [agyBin, "-p", prompt, "--output-format", "stream-json", "--mode", "plan"]),
+      allowedRoots: options.allowedRoots,
+      outputFormat: options.outputFormat ?? (options.command ? "plain" : "agy-json"),
+      ...(options.command
+        ? {}
+        : {
+            buildExecutionArgs: (ctx) => buildAgyExecutionArgs(ctx),
+            executionArgsPlacement: "end" as const,
+          }),
       artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
       research: options.research,
       initializeRepository: options.initializeRepository,

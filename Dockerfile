@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS build
+ARG VITE_MVP_MODE=true
 WORKDIR /app
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
+    VITE_MVP_MODE=$VITE_MVP_MODE
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages

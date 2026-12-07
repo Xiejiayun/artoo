@@ -13,6 +13,7 @@ import { RunActivityPayloadSchema } from "./run-activity.js";
 import { ContextPackSchema } from "./context-pack.js";
 import { WorkspaceAllocationRecordSchema } from "./workspace-allocation.js";
 import { VerificationRequirementSchema } from "./autonomy.js";
+import { RuntimeExecutionConfigV1Schema } from "./runtime-execution.js";
 
 export const ArtifactTypeSchema = z.enum([
   "patch",
@@ -49,6 +50,8 @@ export const RunStartPayloadSchema = z.object({
   workspace_retention_reporting: z.string().min(1).max(64).optional(),
   /** Opt-in node-owned verification; unsupported nodes must not claim evidence. */
   verification: VerificationRequirementSchema.optional(),
+  /** Optional versioned model, thinking effort, and workspace access overrides. */
+  execution_config: RuntimeExecutionConfigV1Schema.optional(),
   context_pack: z
     .object({
       id: z.string().min(1),

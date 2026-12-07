@@ -81,7 +81,7 @@ describe("one-command machine connection", () => {
       client: fakeApi({ bootstrap: async () => bootstrapFixture(), createPairing, getPairingStatus, listDaemons }),
     });
     expect(createPairing).not.toHaveBeenCalled();
-    expect(screen.getByText(/Requires Node.js 24\+ and npm 11\+/)).toHaveTextContent("official npm package");
+    expect(screen.getByText(/Requires Windows x64, Node.js 24\+/)).toHaveTextContent("official npm package");
     await user.selectOptions(screen.getByLabelText("Target operating system"), "windows");
     await user.click(screen.getByRole("button", { name: "Generate connection command" }));
     expect(await screen.findByLabelText("Connection command")).toHaveTextContent(

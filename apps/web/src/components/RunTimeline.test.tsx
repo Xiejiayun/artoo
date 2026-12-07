@@ -50,7 +50,13 @@ describe("RunTimeline", () => {
   it("binds displayed origin, time and output to exact IDs even when historical runs arrive out of order", () => {
     const old = runFixture({ id: "run_failed_worktree", status: "failed", created_at: "2026-10-01T01:00:00Z" });
     const next = runFixture({ id: "run_corrected_worktree", status: "completed", created_at: "2026-10-01T02:00:00Z" });
-    renderWithProviders(<RunTimeline runs={[old, next]} outputsByRun={{ [old.id]: ["Retained old worktree"], [next.id]: ["Uploaded corrected report"] }} />, { client });
+    renderWithProviders(
+      <RunTimeline
+        runs={[old, next]}
+        outputsByRun={{ [old.id]: ["Retained old worktree"], [next.id]: ["Uploaded corrected report"] }}
+      />,
+      { client },
+    );
     const previous = screen.getByRole("listitem", { name: `Run ${old.id}` });
     const corrected = screen.getByRole("listitem", { name: `Run ${next.id}` });
     expect(previous).toHaveAttribute("data-run-id", old.id);
@@ -64,9 +70,38 @@ describe("RunTimeline", () => {
     expect(corrected.querySelector("time")).toHaveAttribute("datetime", next.created_at);
   });
 
+  it("shows Open live console link and execution config summary for each run", () => {
+    renderWithProviders(
+      <RunTimeline
+        runs={[
+          runFixture({
+            id: "run_exec",
+            task_id: "task_99",
+            runtime_id: "codex",
+            status: "running",
+            execution_config: {
+              version: 1,
+              model: "gpt-6.2-sol",
+              thinking_effort: "xhigh",
+              workspace_access: "readonly",
+            },
+          }),
+        ]}
+      />,
+      { client },
+    );
+    const link = screen.getByRole("link", { name: "Open live console" });
+    expect(link).toHaveAttribute("href", "/runs?task=task_99&run=run_exec");
+    expect(screen.getByText(/Codex · gpt-6.2-sol · xhigh · Read-only/)).toBeInTheDocument();
+  });
+
   it("caps initial rendered runs and expands on request", async () => {
     const runs = Array.from({ length: RUN_TIMELINE_PAGE_SIZE + 5 }, (_, index) =>
-      runFixture({ id: `run_${index + 1}`, status: "completed", created_at: `2026-10-01T00:${String(index).padStart(2, "0")}:00Z` }),
+      runFixture({
+        id: `run_${index + 1}`,
+        status: "completed",
+        created_at: `2026-10-01T00:${String(index).padStart(2, "0")}:00Z`,
+      }),
     );
     renderWithProviders(<RunTimeline runs={runs} />, { client });
     expect(screen.getAllByRole("listitem")).toHaveLength(RUN_TIMELINE_PAGE_SIZE);

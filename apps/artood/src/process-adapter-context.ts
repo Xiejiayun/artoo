@@ -60,12 +60,27 @@ function importedValidationInstructions(config: AgentInstanceConfig): string[] {
     ];
   return [];
 }
+function agentConfigurationInstructions(config: AgentInstanceConfig): string[] {
+  const cfg = config.runStart.context_pack.payload?.agent_configuration;
+  if (!cfg) return [];
+  const role = cfg.role.trim();
+  const description = cfg.description.trim();
+  const instructions = cfg.instructions.trim();
+  if (!role && !description && !instructions) return [];
+  const lines = ["", "## Agent Role & Instructions"];
+  if (role) lines.push(`role: ${role}`);
+  if (description) lines.push(`description: ${description}`);
+  if (instructions) lines.push("instructions:", instructions);
+  return lines;
+}
+
 export function renderContextPack(config: AgentInstanceConfig, dependencyInputText?: string): string {
   const pack = config.runStart.context_pack;
   const lines: string[] = [`# Context Pack ${pack.id}`, `task: ${config.taskId}`, `run: ${config.runId}`];
   if (pack.uri) {
     lines.push(`uri: ${pack.uri}`);
   }
+  lines.push(...agentConfigurationInstructions(config));
   if (pack.payload) {
     lines.push(
       "",
@@ -115,6 +130,7 @@ export function renderWorkspaceToolContext(config: AgentInstanceConfig, dependen
   const pack = config.runStart.context_pack;
   const lines = [`# Context Pack ${pack.id}`, `task: ${config.taskId}`, `run: ${config.runId}`];
   if (pack.uri) lines.push(`uri: ${pack.uri}`);
+  lines.push(...agentConfigurationInstructions(config));
   if (pack.payload) lines.push("", "## Raw Payload", JSON.stringify(pack.payload));
   lines.push(...importedValidationInstructions(config));
   lines.push(...requestedAgentReviewInstructions(config));

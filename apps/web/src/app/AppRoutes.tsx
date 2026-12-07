@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { RouteErrorBoundary } from "../components/RouteErrorBoundary.js";
 import { BoardView } from "../components/BoardView.js";
@@ -14,6 +14,7 @@ import { LoadingView } from "../components/LoadingView.js";
 import { GoalsPage } from "../components/GoalsPage.js";
 import { ChannelsPage } from "../components/ChannelsPage.js";
 import { ProductHeader } from "../components/ProductHeader.js";
+import { useMvpMode } from "./featureFlags.js";
 import { useProjectLink } from "./useProjectLink.js";
 
 // Low-frequency pages are split out of the entry bundle.
@@ -39,6 +40,7 @@ const OverviewPage = lazyPage(() => import("../components/OverviewPage.js"), "Ov
  */
 export function AppRoutes(): React.ReactNode {
   useProjectLink();
+  const mvpMode = useMvpMode();
   const location = useLocation();
   const connection = useConnectionStatus();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -107,13 +109,13 @@ export function AppRoutes(): React.ReactNode {
               <Routes>
                 <Route path="/" element={<WorkspaceLayout />} />
                 <Route path="/overview" element={<OverviewPage />} />
-                <Route path="/inbox" element={<InboxPage />} />
+                <Route path="/inbox" element={mvpMode ? <Navigate to="/overview" replace /> : <InboxPage />} />
                 <Route path="/board" element={<BoardView />} />
                 <Route path="/goals" element={<GoalsPage />} />
-                <Route path="/ideas" element={<IdeasPage />} />
+                <Route path="/ideas" element={mvpMode ? <Navigate to="/" replace /> : <IdeasPage />} />
                 <Route path="/review" element={<ReviewPage />} />
                 <Route path="/channels" element={<ChannelsPage />} />
-                <Route path="/release" element={<ReleasePage />} />
+                <Route path="/release" element={mvpMode ? <Navigate to="/" replace /> : <ReleasePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/computers" element={<ComputersPage />} />
                 <Route path="/agents" element={<AgentsPage />} />

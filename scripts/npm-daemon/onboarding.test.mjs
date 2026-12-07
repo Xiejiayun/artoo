@@ -27,6 +27,7 @@ import {
   CONTROLLED_CLI_CATALOG,
   connectionEnvironment,
   discoverCliCatalog,
+  discoverRuntimes,
   loadConnection,
   prepareWorkspace,
   protectDirectory,
@@ -1891,10 +1892,47 @@ test("controlled CLI catalog discovery preserves connection.dat v1 pairing and l
   if (process.platform === "win32")
     assert.equal(discovered.find((item) => item.id === "cursor").reasonCode, "unverified_windows_shim");
 
-  // Saved connection.dat v1 never gets polluted with "copilot" and rejects single-turn IDs in v1 runtimes.
+  // Legacy connection.dat paired with only ["codex"] remains readable and valid, while v1 now admits copilot & agy too.
   const loaded = loadConnection(state);
   assert.deepEqual(loaded.runtimes, ["codex"]);
   assert.equal(validateConnection(loaded).runtimes[0], "codex");
-  assert.throws(() => validateConnection({ ...loaded, runtimes: ["copilot"] }), /Saved Artoo connection is invalid/);
+  assert.deepEqual(validateConnection({ ...loaded, runtimes: ["codex", "copilot", "agy"] }).runtimes, [
+    "codex",
+    "copilot",
+    "agy",
+  ]);
+  assert.throws(() => validateConnection({ ...loaded, runtimes: ["gemini"] }), /Saved Artoo connection is invalid/);
   assert.equal(connectionEnvironment(loaded).ARTOO_RUNTIMES, "codex");
+  const multiEnv = connectionEnvironment({
+    ...loaded,
+    runtimes: ["codex", "copilot", "agy"],
+    copilotBinary: copilotPath,
+    agyBinary: fakeAgyPath,
+  });
+  assert.equal(multiEnv.ARTOO_RUNTIMES, "codex,copilot,agy");
+  assert.equal(multiEnv.ARTOO_COPILOT_BINARY, copilotPath);
+  assert.equal(multiEnv.ARTOO_AGY_BINARY, fakeAgyPath);
+});
+
+test("discoverRuntimes detects codex, claude-code, copilot, and agy on PATH and known Windows LOCALAPPDATA paths", (t) => {
+  const root = temporary(t);
+  const localAppData = join(root, "localappdata");
+  const codexBin = join(localAppData, "Programs", "OpenAI", "Codex", "bin", "codex.exe");
+  const copilotBin = join(localAppData, "GitHubCopilotCLI", "copilot.exe");
+  const agyBin = join(localAppData, "agy", "bin", "agy.exe");
+  for (const bin of [codexBin, copilotBin, agyBin]) {
+    mkdirSync(dirname(bin), { recursive: true });
+    writeFileSync(bin, "fixture-exe");
+  }
+  if (process.platform === "win32") {
+    const found = discoverRuntimes({ PATH: "", LOCALAPPDATA: localAppData });
+    assert.deepEqual(found.runtimes, ["codex", "copilot", "agy"]);
+    assert.equal(found.codexBinary, realpathSync(codexBin));
+    assert.equal(found.copilotBinary, realpathSync(copilotBin));
+    assert.equal(found.agyBinary, realpathSync(agyBin));
+    assert.equal(found.claudeBinary, undefined);
+  } else {
+    const found = discoverRuntimes({ PATH: "" });
+    assert.deepEqual(found.runtimes, []);
+  }
 });

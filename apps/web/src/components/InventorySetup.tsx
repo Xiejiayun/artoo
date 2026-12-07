@@ -1,15 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Bot, Check, FileCheck2, Plus, ShieldCheck } from "lucide-react";
 import {
+  RuntimeModelIdSchema,
   SkillManifestSchema,
-  isSingleTurnTextRuntime,
   summarizeSkillPermissions,
   type AgentInstance,
   type AgentRuntime,
+  type Capability,
+  type CliDiscoveryInventoryV1,
   type PermissionSummary,
+  type RuntimeExecutionConfigV1,
+  type ThinkingEffort,
+  type WorkspaceAccessMode,
 } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
+import { isRestrictedSingleTurnRuntime, modelGuideForRuntime, runtimeDisplayName } from "../app/agentPresets.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { newIdempotencyKey } from "../api/idempotency.js";
 import { useProject } from "../app/useProject.js";
@@ -22,6 +28,7 @@ export function AgentRegistration({
   computerId,
   computerName,
   runtimes,
+  cliDiscovery,
   allowedRoots = [],
   preferredAgentId,
   openRequest = false,
@@ -30,6 +37,7 @@ export function AgentRegistration({
   computerId: string;
   computerName?: string;
   runtimes: AgentRuntime[];
+  cliDiscovery?: CliDiscoveryInventoryV1 | null;
   allowedRoots?: string[];
   preferredAgentId?: string;
   openRequest?: boolean;
@@ -42,27 +50,56 @@ export function AgentRegistration({
   const [workspace, setWorkspace] = useState("");
   const [name, setName] = useState("");
   const [capabilities, setCapabilities] = useState("");
+  const [model, setModel] = useState("");
+  const [thinkingEffort, setThinkingEffort] = useState<ThinkingEffort | "">("");
+  const [workspaceAccess, setWorkspaceAccess] = useState<WorkspaceAccessMode | "">("");
+  const [validationError, setValidationError] = useState<Error | null>(null);
   const [agentId, setAgentId] = useState("");
   const [instanceProjectId, setInstanceProjectId] = useState("");
+  const modelListId = useId();
   const { bootstrap, projectId } = useProject();
   const agents = bootstrap.data?.agents ?? [];
   const selectedAgent = agents.find((agent) => agent.id === agentId);
   const creatingAgent = agentId === "__new__";
-  const singleTurnSelected = isSingleTurnTextRuntime(runtime);
+  const discoveryEntryFor = (runtimeId: string) => cliDiscovery?.entries.find((entry) => entry.id === runtimeId);
+  const isSingleTurnItem = (item: AgentRuntime): boolean =>
+    isRestrictedSingleTurnRuntime(item.runtime, {
+      advertisedRuntime: item,
+      discoveryEntry: discoveryEntryFor(item.runtime),
+    });
+  const selectedRuntimeEntry = runtimes.find((item) => item.runtime === runtime);
+  const singleTurnSelected = selectedRuntimeEntry
+    ? isSingleTurnItem(selectedRuntimeEntry)
+    : isRestrictedSingleTurnRuntime(runtime, { discoveryEntry: discoveryEntryFor(runtime) });
+  const modelGuide = modelGuideForRuntime(runtime);
   const compatible = (item: AgentRuntime): boolean =>
     item.status === "available" &&
     (!selectedAgent ||
-      (isSingleTurnTextRuntime(item.runtime)
+      (isSingleTurnItem(item)
         ? selectedAgent.capabilities.length === 0
         : selectedAgent.capabilities.every((capability) => item.capabilities.includes(capability))));
   const mutation = useMutation({
-    mutationFn: () =>
-      api.registerAgent(
+    mutationFn: () => {
+      const trimmedModel = model.trim();
+      if (trimmedModel && !RuntimeModelIdSchema.safeParse(trimmedModel).success) {
+        throw new Error("Model ID contains unsupported characters or spaces.");
+      }
+      const executionConfig: RuntimeExecutionConfigV1 | undefined =
+        trimmedModel || thinkingEffort || workspaceAccess
+          ? {
+              version: 1,
+              ...(trimmedModel ? { model: trimmedModel } : {}),
+              ...(thinkingEffort ? { thinking_effort: thinkingEffort } : {}),
+              ...(workspaceAccess ? { workspace_access: workspaceAccess } : {}),
+            }
+          : undefined;
+      return api.registerAgent(
         computerId,
         {
           runtime,
           workspace_root: workspace.trim(),
           project_id: instanceProjectId || null,
+          ...(executionConfig ? { execution_config: executionConfig } : {}),
           ...(creatingAgent
             ? {
                 display_name: name.trim() || undefined,
@@ -73,14 +110,15 @@ export function AgentRegistration({
                         capabilities: capabilities
                           .split(",")
                           .map((item) => item.trim())
-                          .filter(Boolean),
+                          .filter(Boolean) as Capability[],
                       }
                     : {}),
               }
             : { agent_id: agentId }),
         },
         newIdempotencyKey(),
-      ),
+      );
+    },
     onSuccess: async () => {
       await Promise.all([
         query.invalidateQueries({ queryKey: queryKeys.bootstrap }),
@@ -89,21 +127,32 @@ export function AgentRegistration({
       setOpen(false);
       setName("");
       setCapabilities("");
+      setModel("");
+      setThinkingEffort("");
+      setWorkspaceAccess("");
+      setValidationError(null);
     },
   });
   const openForm = (): void => {
     mutation.reset();
+    setValidationError(null);
     const agent = agents.find((item) => item.id === preferredAgentId) ?? agents[0];
     setAgentId(agent?.id ?? "__new__");
     setRuntime(
       runtimes.find(
         (item) =>
           item.status === "available" &&
-          (!agent || agent.capabilities.every((capability) => item.capabilities.includes(capability))),
+          (!agent ||
+            (isSingleTurnItem(item)
+              ? agent.capabilities.length === 0
+              : agent.capabilities.every((capability) => item.capabilities.includes(capability)))),
       )?.runtime ?? "",
     );
     setWorkspace(allowedRoots[0] ?? "");
     setInstanceProjectId(projectId ?? "");
+    setModel("");
+    setThinkingEffort("");
+    setWorkspaceAccess("");
     setOpen(true);
   };
   useEffect(() => {
@@ -140,6 +189,15 @@ export function AgentRegistration({
           className="resource-form"
           onSubmit={(event) => {
             event.preventDefault();
+            setValidationError(null);
+            const trimmedModel = model.trim();
+            if (trimmedModel) {
+              const parsed = RuntimeModelIdSchema.safeParse(trimmedModel);
+              if (!parsed.success) {
+                setValidationError(new Error(parsed.error.issues[0]?.message ?? "Invalid model identifier."));
+                return;
+              }
+            }
             if (!mutation.isPending && validAgent && validRuntime && workspace.trim()) mutation.mutate();
           }}
         >
@@ -180,7 +238,10 @@ export function AgentRegistration({
                 runtimes.find(
                   (item) =>
                     item.status === "available" &&
-                    (!agent || agent.capabilities.every((capability) => item.capabilities.includes(capability))),
+                    (!agent ||
+                      (isSingleTurnItem(item)
+                        ? agent.capabilities.length === 0
+                        : agent.capabilities.every((capability) => item.capabilities.includes(capability)))),
                 )?.runtime ?? "",
               );
             }}
@@ -224,7 +285,7 @@ export function AgentRegistration({
             {runtimes.map((item) => (
               <option key={item.id} value={item.runtime} disabled={!compatible(item)}>
                 {item.runtime}
-                {isSingleTurnTextRuntime(item.runtime) ? " (仅手动单轮)" : ""} ·{" "}
+                {isSingleTurnItem(item) ? " (manual single-turn only)" : ""} ·{" "}
                 {compatible(item)
                   ? "available"
                   : item.status !== "available"
@@ -235,7 +296,8 @@ export function AgentRegistration({
           </Select>
           {singleTurnSelected && (
             <p className="resource-form__notice" role="status">
-              单轮纯文本 CLI 运行时固定以无工具模式运行（capabilities 必须为空），仅支持手动指定且不关联 Goal。
+              This runtime is reported in single-turn text-only mode (no workspace tools, empty capabilities, standalone
+              manual tasks only).
             </p>
           )}
           {selectedAgent && runtimes.length > 0 && !runtimes.some(compatible) && (
@@ -265,6 +327,52 @@ export function AgentRegistration({
               ))}
             </div>
           )}
+          {!singleTurnSelected && runtime && (
+            <div className="u-stack-sm" aria-label="Execution settings">
+              <Input
+                label="Model (optional)"
+                list={modelGuide.suggestedModels.length > 0 ? modelListId : undefined}
+                placeholder="CLI default (or type any model ID)"
+                disabled={mutation.isPending}
+                value={model}
+                onChange={(event) => {
+                  setModel(event.target.value);
+                  setValidationError(null);
+                }}
+                helperText={`${runtimeDisplayName(runtime)}: ${modelGuide.hint}`}
+              />
+              {modelGuide.suggestedModels.length > 0 && (
+                <datalist id={modelListId}>
+                  {modelGuide.suggestedModels.map((candidate) => (
+                    <option key={candidate} value={candidate} />
+                  ))}
+                </datalist>
+              )}
+              <Select
+                label="Thinking effort"
+                disabled={mutation.isPending}
+                value={thinkingEffort}
+                onChange={(event) => setThinkingEffort(event.target.value as ThinkingEffort | "")}
+              >
+                <option value="">CLI default</option>
+                {modelGuide.supportedEfforts.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Workspace access"
+                disabled={mutation.isPending}
+                value={workspaceAccess}
+                onChange={(event) => setWorkspaceAccess(event.target.value as WorkspaceAccessMode | "")}
+              >
+                <option value="">Runtime default (Workspace RW)</option>
+                <option value="workspace_rw">Workspace RW (read & edit files)</option>
+                <option value="readonly">Read-only (planning & code review)</option>
+              </Select>
+            </div>
+          )}
           {creatingAgent && !singleTurnSelected && (
             <details className="resource-details">
               <summary>Advanced configuration</summary>
@@ -277,7 +385,7 @@ export function AgentRegistration({
               />
             </details>
           )}
-          <ActionError error={mutation.error} />
+          <ActionError error={validationError ?? mutation.error} />
           <div className="resource-form__actions">
             <Button disabled={mutation.isPending} onClick={() => setOpen(false)}>
               Cancel

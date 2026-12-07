@@ -9,6 +9,7 @@ import { createFetchOidcHttp } from "./auth/oidc-client.js";
 import type { ServerAccessConfig } from "./server-access-config.js";
 import { loadAiDataSharingPolicy } from "./config/ai-data-sharing.js";
 import { closePreparedGoalSubmission, loadGoalEntryConfig } from "./config/goal-entry.js";
+import { isMvpMode } from "./config/mvp-mode.js";
 import { loadSchedulerRollout } from "./config/scheduler-rollout.js";
 import { loadTrustedProxies } from "./config/trusted-proxies.js";
 import { loadStorageConfig } from "./config/storage.js";
@@ -16,6 +17,27 @@ import { loadAuditSignerV1 } from "./config/audit-signing.js";
 import type { ServerContext } from "./context.js";
 import { createEventPublisher } from "./ws/event-publisher.js";
 import { createWsHub } from "./ws/ws-hub.js";
+
+export const SERVER_LOGGER_REDACT_PATHS = [
+  "req.headers.authorization",
+  "req.headers.cookie",
+  "req.headers['sec-websocket-protocol']",
+  "req.query.token",
+  "*.token",
+  "*.node_token",
+  "*.control_token",
+  "*.code",
+] as const;
+
+export function buildRuntimeLoggerConfig(env: NodeJS.ProcessEnv) {
+  return {
+    level: env.ARTOO_LOG_LEVEL?.trim() || "info",
+    redact: {
+      paths: [...SERVER_LOGGER_REDACT_PATHS],
+      censor: "[REDACTED]",
+    },
+  };
+}
 
 function desktopCors(env: NodeJS.ProcessEnv): DesktopCorsOptions | undefined {
   if (env.ARTOO_DESKTOP_CORS !== "1") return undefined;
@@ -102,7 +124,11 @@ export async function startServerRuntime(
       oidcHttp: createFetchOidcHttp(),
     };
     const wsHub = createWsHub();
+    const mvpMode = isMvpMode(env);
     const app = buildApp(ctx, {
+      logger: buildRuntimeLoggerConfig(env),
+      mvpMode,
+      sanitizeInternalErrors: production,
       wsHub,
       webDistDir: env.ARTOO_WEB_DIST,
       desktopCors: cors,

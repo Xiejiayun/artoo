@@ -12,6 +12,7 @@ import { and, eq } from "drizzle-orm";
 
 import {
   agentInstances,
+  agentRuntimes,
   applicationPublications,
   assistantRunDispatches,
   assistantTurns,
@@ -68,13 +69,16 @@ import {
   ProductReleaseRequestSchema,
   type ProductSourceRoutingV1,
   ProductSourceRoutingV1Schema,
+  RUNTIME_EXECUTION_CONFIG_FEATURE_V1,
   type ReleaseCapabilitiesV1,
   type ReleaseProfileAdvertisement,
   ReleaseProfileAdvertisementsSchema,
+  RuntimeExecutionConfigV1Schema,
   SOURCE_CLEAN_RESTART_FEATURE_V1,
   SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1,
   type SingleTurnTextRuntimeId,
   SingleTurnTextRuntimeIdSchema,
+  hasExplicitExecutionOverrides,
   isSingleTurnTextRuntime,
   type VerificationCapabilities,
   type VerificationProfileAdvertisement,
@@ -139,6 +143,7 @@ import { inspectRecoveryValidationPublicationDispatch } from "./services/recover
 import { createRecoveryValidationReviewBinding } from "./services/recovery-validation-review-service.js";
 import { createRecoveryValidationBinding } from "./services/recovery-validation-service.js";
 import { cancelRun, failRunDaemonDisconnect, failRunStart, ingestWireRunEvent } from "./services/run-service.js";
+import { isWorkspaceTierRuntime } from "./services/runtime-tier.js";
 import { assertOrdinaryRunControl } from "./services/scheduler-run-control.js";
 import { assertSourceLineageDispatch } from "./services/source-lineage-fence.js";
 import { createSourceRecoveryBinding } from "./services/source-recovery-service.js";
@@ -1547,7 +1552,49 @@ export function attachNodeBinding(
     const retainSourceStart = sourceStartScope();
     if (previousSourceStart && !retainSourceStart)
       throw AppError.conflict("Pending source startup no longer has its original dispatch scope");
-    const singleTurnRuntime = isSingleTurnTextRuntime(run.runtimeId);
+    const [registeredRuntime] = isSingleTurnTextRuntime(run.runtimeId)
+      ? await ctx.db.db
+          .select({ status: agentRuntimes.status, capabilities: agentRuntimes.capabilities })
+          .from(agentRuntimes)
+          .where(
+            and(
+              eq(agentRuntimes.computerId, computerId),
+              eq(agentRuntimes.organizationId, ctx.organizationId),
+              eq(agentRuntimes.runtime, run.runtimeId),
+            ),
+          )
+      : [];
+    const singleTurnRuntime =
+      isSingleTurnTextRuntime(run.runtimeId) &&
+      !isWorkspaceTierRuntime(
+        {
+          supportsExecutionFeature: (_cid, feature) => binding.supportsExecutionFeature(feature),
+          getCliDiscovery: () => binding.getCliDiscovery?.(),
+        },
+        computerId,
+        run.runtimeId,
+        registeredRuntime?.status ?? null,
+        (registeredRuntime?.capabilities as string[] | null) ?? null,
+        binding.getCliDiscovery?.(),
+      );
+    const executionConfig =
+      run.executionConfig != null ? RuntimeExecutionConfigV1Schema.parse(run.executionConfig) : undefined;
+    if (
+      executionConfig &&
+      hasExplicitExecutionOverrides(executionConfig) &&
+      !binding.supportsExecutionFeature(RUNTIME_EXECUTION_CONFIG_FEATURE_V1)
+    ) {
+      throw AppError.conflict(
+        "Current node session does not support runtime execution configuration overrides (model, thinking effort, or workspace access)",
+        {
+          run_id: runId,
+          dispatch: "blocked",
+          reason: "runtime_execution_config_unsupported",
+          required_feature: RUNTIME_EXECUTION_CONFIG_FEATURE_V1,
+        },
+      );
+    }
+    const readOnlyWorkspace = executionConfig?.workspace_access === "readonly";
     const commandId = previousSourceStart?.id ?? ctx.idGen.generate("cmd");
     const command: RunStartCommand | RunStartOwnedResultCommand = ownedAssignment
       ? {
@@ -1572,11 +1619,12 @@ export function attachNodeBinding(
             ...(run.workspaceRoot !== null && workspaceBranch !== null
               ? { workspace_retention_reporting: "typed-v1" }
               : {}),
+            ...(executionConfig ? { execution_config: executionConfig } : {}),
             context_pack: context,
             ...(verification ? { verification } : {}),
             // The base is metadata, never a wider write grant.
             policy_snapshot: {
-              filesystem_write_scope: singleTurnRuntime ? [] : [workspaceRoot],
+              filesystem_write_scope: singleTurnRuntime || readOnlyWorkspace ? [] : [workspaceRoot],
               requires_approval: ["git.push", "external.post"],
             },
             artifact_rules: singleTurnRuntime ? { paths: [] } : { paths: ["artifacts/**", "*.patch"] },

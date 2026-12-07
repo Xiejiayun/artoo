@@ -6,7 +6,25 @@ function executable(path: string): boolean {
     if (!statSync(path).isFile()) return false;
     accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
+}
+
+function knownWindowsBinaryPath(command: string): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData || !isAbsolute(localAppData)) return undefined;
+  switch (command) {
+    case "codex":
+      return join(localAppData, "Programs", "OpenAI", "Codex", "bin", "codex.exe");
+    case "copilot":
+      return join(localAppData, "GitHubCopilotCLI", "copilot.exe");
+    case "agy":
+      return join(localAppData, "agy", "bin", "agy.exe");
+    default:
+      return undefined;
+  }
 }
 
 /** Resolve operator-installed executables without invoking a shell or searching a task's cwd. */
@@ -14,7 +32,14 @@ export function resolveCliCommand(command: string, searchPath = process.env.PATH
   const extensions = process.platform === "win32" && !extname(command) ? [".exe", ".cmd", ""] : [""];
   const candidates = isAbsolute(command)
     ? extensions.map((extension) => command + extension)
-    : searchPath.split(delimiter).filter((directory) => directory && isAbsolute(directory)).flatMap((directory) => extensions.map((extension) => join(directory, command + extension)));
+    : searchPath
+        .split(delimiter)
+        .filter((directory) => directory && isAbsolute(directory))
+        .flatMap((directory) => extensions.map((extension) => join(directory, command + extension)));
+  if (!isAbsolute(command)) {
+    const known = knownWindowsBinaryPath(command);
+    if (known) candidates.push(known);
+  }
   for (const candidate of candidates) {
     if (!executable(candidate)) continue;
     if (/\.(cmd|bat)$/i.test(candidate)) {

@@ -38,6 +38,8 @@ import {
   SkillInstallSchema,
   TaskDependencySchema,
   TaskSchema,
+  extractInstanceExecutionConfig,
+  RuntimeExecutionConfigV1Schema,
   type Agent,
   type AgentInstance,
   type AgentRuntime,
@@ -155,6 +157,7 @@ export function mapEffortProfile(row: typeof effortProfiles.$inferSelect): Effor
 }
 
 export function mapAgentInstance(row: typeof agentInstances.$inferSelect): AgentInstance {
+  const executionConfig = extractInstanceExecutionConfig(row.config as Record<string, unknown> | null);
   return AgentInstanceSchema.parse({
     id: row.id,
     project_id: row.projectId,
@@ -167,6 +170,7 @@ export function mapAgentInstance(row: typeof agentInstances.$inferSelect): Agent
     status: row.status,
     workspace_root: row.workspaceRoot,
     ...(row.memoryScope ? { memory_scope: row.memoryScope } : {}),
+    ...(executionConfig ? { execution_config: executionConfig } : {}),
     config: row.config,
     created_at: row.createdAt,
   });
@@ -205,6 +209,9 @@ export function mapRun(row: typeof runs.$inferSelect): Run {
     workspace_root: row.workspaceRoot,
     workspace_branch: row.workspaceBranch,
     ...(row.workspaceAllocation != null ? { workspace_allocation: row.workspaceAllocation } : {}),
+    ...(row.executionConfig != null
+      ? { execution_config: RuntimeExecutionConfigV1Schema.parse(row.executionConfig) }
+      : {}),
     created_at: row.createdAt,
   });
 }

@@ -41,6 +41,7 @@ import { goalImportedValidations, goalImportedValidationReviews } from "@artoo/d
 import { goalRecoveryValidations, goalRecoveryValidationReviews } from "@artoo/db";
 import { goalCleanValidations, goalCleanValidationReviews } from "@artoo/db";
 import { projectSquadInstanceMembership } from "./project-squad-membership.js";
+import { isWorkspaceTierRuntime } from "./runtime-tier.js";
 import { schedulerTaskAgentReview, taskAgentReviewWorkspaceIsolated } from "./task-agent-review-binding.js";
 
 export interface SchedulerCandidate {
@@ -519,7 +520,10 @@ async function scheduleTaskWithReservation(
     )
     .filter((r) => opts.mode !== "manual" || opts.agentInstanceId == null || r.instanceId === opts.agentInstanceId)
     .filter((r) => {
-      if (isSingleTurnTextRuntime(r.runtime)) {
+      const singleTurnOnly =
+        isSingleTurnTextRuntime(r.runtime) &&
+        !isWorkspaceTierRuntime(ctx, r.computerId, r.runtime, r.runtimeStatus, r.runtimeCaps as string[] | null);
+      if (singleTurnOnly) {
         // Contract 1 (#T17): single-turn runtimes never use missing-row fallback,
         // never enter auto scheduling, and require manual pin + standalone text
         // task + empty capabilities + live feature + verified session state.
@@ -622,6 +626,13 @@ async function scheduleTaskWithReservation(
       if (
         target &&
         isSingleTurnTextRuntime(target.runtime) &&
+        !isWorkspaceTierRuntime(
+          ctx,
+          target.computerId,
+          target.runtime,
+          target.runtimeStatus,
+          target.runtimeCaps as string[] | null,
+        ) &&
         target.computerStatus === "online" &&
         isInstanceAdminAvailable(target.instanceStatus)
       ) {

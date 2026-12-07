@@ -3,7 +3,6 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadMigrationStatements } from "./migrations.js";
 import { schedulerTaskProjections } from "./scheduler-schema.js";
-import { runs } from "./schema.js";
 import { seedPreInstanceIsolation as seed } from "./migration-test-support.js";
 
 describe("additive scheduler migration", () => {
@@ -21,20 +20,14 @@ describe("additive scheduler migration", () => {
     await seed(client, now);
     await client.db.execute(sql`INSERT INTO tasks (id, organization_id, project_id, title, status, created_by_type, created_by_id, created_at, updated_at)
       VALUES ('existing', 'org_default', 'proj_artoo', 'Existing task', 'running', 'user', 'user_owner', ${now}, ${now})`);
-    await client.db.insert(runs).values({
-      id: "existing_run",
-      organizationId: "org_default",
-      taskId: "existing",
-      computerId: "computer_local_mock",
-      agentInstanceId: "instance_mock_coder",
-      runtimeId: "mock",
-      status: "running",
-      createdAt: now,
-    });
+    await client.db.execute(sql`INSERT INTO runs (id, organization_id, task_id, computer_id, agent_instance_id, runtime_id, status, created_at)
+      VALUES ('existing_run', 'org_default', 'existing', 'computer_local_mock', 'instance_mock_coder', 'mock', 'running', ${now})`);
     const readHistoricalTasks = async (database = client) =>
       (await database.db.execute(sql`SELECT to_jsonb(t) - 'requirement_id' AS row FROM tasks t ORDER BY id`)).rows;
+    const readHistoricalRuns = async (database = client) =>
+      (await database.db.execute(sql`SELECT to_jsonb(r) - 'execution_config' AS row FROM runs r ORDER BY id`)).rows;
     const originalTasks = await readHistoricalTasks(),
-      originalRuns = await client.db.select().from(runs);
+      originalRuns = await readHistoricalRuns();
     const journal = (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows;
     const all = await loadMigrationStatements();
     expect(all.slice(0, baseline.length)).toEqual(baseline);
@@ -44,7 +37,7 @@ describe("additive scheduler migration", () => {
       (await client.db.execute(sql`SELECT to_regclass('public.scheduler_task_projections') AS name`)).rows,
     ).toEqual([{ name: null }]);
     expect(await readHistoricalTasks()).toEqual(originalTasks);
-    expect(await client.db.select().from(runs)).toEqual(originalRuns);
+    expect(await readHistoricalRuns()).toEqual(originalRuns);
     await client.migrate(all);
     expect(
       (await client.db.execute(sql`SELECT * FROM artoo_meta.migrations ORDER BY position`)).rows.slice(
@@ -73,7 +66,7 @@ describe("additive scheduler migration", () => {
     clients.push(restored);
     await restored.migrate(all);
     expect(await readHistoricalTasks(restored)).toEqual(originalTasks);
-    expect(await restored.db.select().from(runs)).toEqual(originalRuns);
+    expect(await readHistoricalRuns(restored)).toEqual(originalRuns);
     expect(await restored.db.select().from(schedulerTaskProjections)).toEqual(
       await client.db.select().from(schedulerTaskProjections),
     );

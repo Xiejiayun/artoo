@@ -2,38 +2,54 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ArrowRight, Bot, Monitor, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
 
-import { isSingleTurnTextRuntime, type Approval, type Task } from "@artoo/domain";
+import { RuntimeModelIdSchema, type Approval, type Task, type ThinkingEffort } from "@artoo/domain";
 
 import { newIdempotencyKey } from "../api/idempotency.js";
 import type { DaemonPresence } from "../api/types.js";
 import { useApi, useCommands } from "../app/ApiContext.js";
+import {
+  formatExecutionSummary,
+  instanceExecutionConfig,
+  isRestrictedSingleTurnRuntime,
+  modelGuideForRuntime,
+} from "../app/agentPresets.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { useDaemons } from "../app/useDaemons.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
-import { Button, PresenceBadge, Select, Textarea } from "../ui/index.js";
+import { Button, Input, PresenceBadge, Select, Textarea } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 import "../ui/work-management.css";
+
+function isInstanceSingleTurn(
+  instance: { runtime: string; computer_id: string },
+  daemons: readonly DaemonPresence[] | undefined,
+): boolean {
+  const daemon = daemons?.find((item) => item.computer_id === instance.computer_id);
+  const discoveryEntry = daemon?.cli_discovery?.entries.find((item) => item.id === instance.runtime);
+  const advertisedRuntime = daemon?.runtimes.find((item) => item.runtime === instance.runtime);
+  return isRestrictedSingleTurnRuntime(instance.runtime, { advertisedRuntime, discoveryEntry });
+}
 
 function singleTurnUnavailableReason(
   instance: { runtime: string; computer_id: string },
   computers: readonly { id: string; status: string }[] | undefined,
   daemons: readonly DaemonPresence[] | undefined,
 ): string | undefined {
-  if (!isSingleTurnTextRuntime(instance.runtime)) return undefined;
+  if (!isInstanceSingleTurn(instance, daemons)) return undefined;
   if (daemons) {
     const daemon = daemons.find((item) => item.computer_id === instance.computer_id);
     if (!daemon || !daemon.connected || daemon.status !== "online") {
-      return "节点已离线";
+      return "node offline";
     }
     const entry = daemon.cli_discovery?.entries.find((item) => item.id === instance.runtime);
     if (!entry || !entry.can_dispatch) {
-      return "未验证或执行资格已失效";
+      return "unverified or dispatch eligibility lost";
     }
     return undefined;
   }
   const computer = computers?.find((item) => item.id === instance.computer_id);
   if (computer && computer.status !== "online") {
-    return "节点已离线";
+    return "node offline";
   }
   return undefined;
 }
@@ -82,6 +98,9 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const queryClient = useQueryClient();
   const [assignee, setAssignee] = useState("");
   const [branchBacked, setBranchBacked] = useState(false);
+  const [overrideModel, setOverrideModel] = useState("");
+  const [overrideEffort, setOverrideEffort] = useState<ThinkingEffort | "">("");
+  const [overrideError, setOverrideError] = useState<Error | null>(null);
   const [assigneeLabel, setAssigneeLabel] = useState("");
   const [approvalSummary, setApprovalSummary] = useState("");
   const [approvalRisk, setApprovalRisk] = useState<"low" | "medium" | "high">("medium");
@@ -89,6 +108,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const worktreeHelpId = useId();
   const availabilityReasonId = useId();
   const singleTurnAvailabilityReasonId = useId();
+  const overrideModelListId = useId();
   const approvalBlockReason = executionApprovalBlockReason(task.id, approvals);
   const bootstrap = useQuery({
     queryKey: queryKeys.bootstrap,
@@ -99,15 +119,21 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const instances = squad.instances.filter(
     (instance) => instance.status !== "disabled" && instance.config.enabled !== false,
   );
-  const hasSingleTurnInstance = instances.some((instance) => isSingleTurnTextRuntime(instance.runtime));
-  const daemons = useDaemons({ enabled: task.status === "ready" && hasSingleTurnInstance });
+  const hasCliRuntimeInstance = instances.some((instance) => ["copilot", "agy"].includes(instance.runtime));
+  const daemons = useDaemons({ enabled: task.status === "ready" && hasCliRuntimeInstance });
   const assigneeUnavailable = !!assignee && !!bootstrap.data && !instances.some((instance) => instance.id === assignee);
   const assignmentLabel = (instance: (typeof instances)[number], unavailableReason?: string): string => {
     const computer = bootstrap.data?.computers.find((item) => item.id === instance.computer_id);
     const agent = bootstrap.data?.agents.find((item) => item.id === instance.agent_id);
-    const suffix = isSingleTurnTextRuntime(instance.runtime) ? " (仅手动单轮)" : "";
-    const unavailableSuffix = unavailableReason ? ` · 不可用（${unavailableReason}）` : "";
-    return `${agent?.display_name ?? instance.id} · ${computer?.display_name ?? instance.computer_id} · ${instance.runtime}${suffix}${computer ? ` · ${computer.status}` : ""}${unavailableSuffix}`;
+    const execConfig = instanceExecutionConfig(instance);
+    const singleTurn = isInstanceSingleTurn(instance, daemons.data?.daemons);
+    const suffix = singleTurn ? " (manual single-turn only)" : "";
+    const execBadge =
+      execConfig?.model || execConfig?.thinking_effort
+        ? ` · ${execConfig.model ?? "CLI default"}${execConfig.thinking_effort ? ` / ${execConfig.thinking_effort}` : ""}`
+        : "";
+    const unavailableSuffix = unavailableReason ? ` · unavailable (${unavailableReason})` : "";
+    return `${agent?.display_name ?? instance.id} · ${computer?.display_name ?? instance.computer_id} · ${instance.runtime}${execBadge}${suffix}${computer ? ` · ${computer.status}` : ""}${unavailableSuffix}`;
   };
 
   const invalidate = async (): Promise<void> => {
@@ -130,10 +156,16 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
     mutationFn: () => {
       if (assigneeUnavailable || selectedSingleTurnUnavailableReason)
         throw new Error("Choose an available agent or Automatic selection before assigning work.");
+      const trimmedModel = overrideModel.trim();
+      if (trimmedModel && !RuntimeModelIdSchema.safeParse(trimmedModel).success) {
+        throw new Error("Override model ID contains unsupported characters or spaces.");
+      }
       const key = newIdempotencyKey();
       const body = {
         ...(assignee ? { mode: "manual" as const, agent_instance_id: assignee } : { mode: "auto" as const }),
         ...(branchBacked ? { branch_backed: true } : {}),
+        ...(trimmedModel ? { model: trimmedModel } : {}),
+        ...(overrideEffort ? { thinking_effort: overrideEffort } : {}),
       };
       return commands.submit(() => api.assignTask(task.id, body, key), { key });
     },
@@ -164,10 +196,12 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const busy = ready.isPending || assign.isPending || retry.isPending || requestApproval.isPending;
   const selectedAgent = bootstrap.data?.agents.find((agent) => agent.id === selectedInstance?.agent_id);
   const selectedComputer = bootstrap.data?.computers.find((computer) => computer.id === selectedInstance?.computer_id);
-  const selectedSingleTurn = selectedInstance ? isSingleTurnTextRuntime(selectedInstance.runtime) : false;
+  const selectedExecConfig = selectedInstance ? instanceExecutionConfig(selectedInstance) : null;
+  const selectedModelGuide = modelGuideForRuntime(selectedInstance?.runtime ?? "codex");
+  const selectedSingleTurn = selectedInstance ? isInstanceSingleTurn(selectedInstance, daemons.data?.daemons) : false;
   const singleTurnTaskBlockedReason =
     selectedSingleTurn && (task.goal_id !== null || task.required_capabilities.length > 0)
-      ? "单轮纯文本 CLI 运行时仅支持无关联 Goal、无能力要求的独立纯文本任务。"
+      ? "Single-turn text-only CLI runtimes only support standalone tasks without a linked goal or required capabilities."
       : undefined;
 
   if (task.status !== "backlog" && task.status !== "ready" && task.status !== "blocked") {
@@ -178,6 +212,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
     <div className="work-task-actions">
       <ActionError
         error={
+          overrideError ??
           ready.error ??
           assign.error ??
           retry.error ??
@@ -217,7 +252,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 const selected = instances.find((instance) => instance.id === event.target.value);
                 setAssignee(event.target.value);
                 setAssigneeLabel(selected ? assignmentLabel(selected) : "");
-                if (selected && isSingleTurnTextRuntime(selected.runtime)) setBranchBacked(false);
+                if (selected && isInstanceSingleTurn(selected, daemons.data?.daemons)) setBranchBacked(false);
               }}
               disabled={busy}
             >
@@ -252,7 +287,9 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                       {selectedComputer?.display_name ??
                         selectedInstance?.computer_id ??
                         (assigneeUnavailable ? assigneeLabel : "Computer details unavailable")}
-                      {selectedInstance ? ` · ${selectedInstance.runtime}` : ""}
+                      {selectedInstance
+                        ? ` · ${formatExecutionSummary(selectedInstance.runtime, selectedExecConfig)}`
+                        : ""}
                     </span>
                   </div>
                   {selectedComputer ? <PresenceBadge presence={selectedComputer.status} /> : null}
@@ -304,10 +341,47 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
             )}
             {selectedSingleTurnUnavailableReason && (
               <p className="work-assignment__approval" id={singleTurnAvailabilityReasonId} role="status">
-                该单轮运行时实例当前不可用（{selectedSingleTurnUnavailableReason}
-                ）。请确认节点在线并重新验证连接，或选择其他实例。
+                This single-turn runtime instance is currently unavailable ({selectedSingleTurnUnavailableReason}).
+                Verify the node is online and its connection is verified, or choose another instance.
               </p>
             )}
+            <details className="resource-details">
+              <summary>Model & effort override (optional)</summary>
+              <div className="u-stack-sm">
+                <Input
+                  label="Override model"
+                  list={selectedModelGuide.suggestedModels.length > 0 ? overrideModelListId : undefined}
+                  placeholder="Use agent's configured model"
+                  value={overrideModel}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setOverrideModel(event.target.value);
+                    setOverrideError(null);
+                  }}
+                  helperText="Leave blank to use the agent instance's configured model."
+                />
+                {selectedModelGuide.suggestedModels.length > 0 && (
+                  <datalist id={overrideModelListId}>
+                    {selectedModelGuide.suggestedModels.map((candidate) => (
+                      <option key={candidate} value={candidate} />
+                    ))}
+                  </datalist>
+                )}
+                <Select
+                  label="Override thinking effort"
+                  value={overrideEffort}
+                  disabled={busy}
+                  onChange={(event) => setOverrideEffort(event.target.value as ThinkingEffort | "")}
+                >
+                  <option value="">Use agent's configured effort</option>
+                  {selectedModelGuide.supportedEfforts.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </details>
             <div className="assignment-worktree u-stack-sm">
               <label>
                 <input
@@ -321,7 +395,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
               </label>
               <p className="work-help" id={worktreeHelpId}>
                 {selectedSingleTurn
-                  ? "单轮纯文本运行时固定在隔离空目录中无工具运行，不支持 Git 工作树或文件修改。"
+                  ? "Single-turn text-only runtimes run without tools in an isolated empty directory and do not support Git worktrees or file edits."
                   : "Requires a Git repository configured on the execution computer and an unused workspace path. Completed, failed and stopped work stays there. Use a new workspace for each isolated execution."}
               </p>
               {branchBacked &&
@@ -354,7 +428,15 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                   .filter(Boolean)
                   .join(" ") || undefined
               }
-              onClick={() => assign.mutate()}
+              onClick={() => {
+                const trimmed = overrideModel.trim();
+                if (trimmed && !RuntimeModelIdSchema.safeParse(trimmed).success) {
+                  setOverrideError(new Error("Override model ID contains unsupported characters or spaces."));
+                  return;
+                }
+                setOverrideError(null);
+                assign.mutate();
+              }}
             >
               Assign
             </Button>

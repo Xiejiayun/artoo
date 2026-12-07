@@ -23,6 +23,7 @@ import {
   discussions,
   goals,
   goalAutomations,
+  logicalAgentConfigurations,
   plans,
   runs,
   schedulerDecisions,
@@ -49,6 +50,11 @@ import {
   canonicalOwnedResultAuthorContextV1,
   type NodeOwnedResultProfileDescriptorV1,
   APPLICATION_VERIFICATION_FEATURE_V1,
+  RUNTIME_EXECUTION_CONFIG_FEATURE_V1,
+  extractInstanceExecutionConfig,
+  hasExplicitExecutionOverrides,
+  normalizeRuntimeExecutionConfig,
+  type RuntimeExecutionConfigV1,
 } from "@artoo/domain";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DrizzleDb } from "@artoo/storage";
@@ -1086,6 +1092,40 @@ async function assignTaskInTransaction(
       throw AppError.conflict("Owned result profile changed during assignment");
   }
 
+  const [logicalAgentConfigRow] = await tx
+    .select({ configuration: logicalAgentConfigurations.configuration })
+    .from(logicalAgentConfigurations)
+    .where(
+      and(
+        eq(logicalAgentConfigurations.agentId, instance.agentId),
+        eq(logicalAgentConfigurations.organizationId, ctx.organizationId),
+      ),
+    );
+  const instanceExecutionConfig = extractInstanceExecutionConfig(instance.config as Record<string, unknown> | null);
+  const effectiveExecutionConfig = resolveEffectiveExecutionConfig(
+    req,
+    instanceExecutionConfig,
+    instance.config !== null &&
+      typeof instance.config === "object" &&
+      !Array.isArray(instance.config) &&
+      (instance.config as Record<string, unknown>).execution === null,
+    logicalAgentConfigRow?.configuration,
+  );
+  if (
+    effectiveExecutionConfig &&
+    hasExplicitExecutionOverrides(effectiveExecutionConfig) &&
+    ctx.isNodeConnected?.(instance.computerId) === true &&
+    ctx.supportsExecutionFeature?.(instance.computerId, RUNTIME_EXECUTION_CONFIG_FEATURE_V1) !== true
+  ) {
+    throw AppError.conflict(
+      "Connected execution node does not support runtime execution configuration overrides (model, thinking effort, or workspace access); upgrade artood or clear the override",
+      {
+        reason: "runtime_execution_config_unsupported",
+        required_feature: RUNTIME_EXECUTION_CONFIG_FEATURE_V1,
+      },
+    );
+  }
+
   await persistRunReservation(ctx, tx, {
     id: runId,
     requestedByUserId: ctx.actorUserId,
@@ -1106,6 +1146,7 @@ async function assignTaskInTransaction(
     workspaceAllocation,
     verificationRequirement: boundVerificationRequirement ?? null,
     ownedResultAssignment,
+    executionConfig: effectiveExecutionConfig,
     createdAt: now,
   });
   await bindDesignRevisionRun(ctx, tx, runId);
@@ -1580,4 +1621,54 @@ export async function retryTask(ctx: ServerContext, taskId: string): Promise<Tas
     }
     return mapTask(updated);
   });
+}
+
+function resolveEffectiveExecutionConfig(
+  req: AssignRequest,
+  instanceConfig: RuntimeExecutionConfigV1 | null,
+  instanceExecutionExplicitlyCleared: boolean,
+  logicalConfig?: {
+    default_model?: string | null;
+    default_thinking_effort?: RuntimeExecutionConfigV1["thinking_effort"];
+    default_workspace_access?: RuntimeExecutionConfigV1["workspace_access"] | null;
+  },
+): RuntimeExecutionConfigV1 | null {
+  const merged: {
+    model?: string | null;
+    thinking_effort?: RuntimeExecutionConfigV1["thinking_effort"];
+    workspace_access?: RuntimeExecutionConfigV1["workspace_access"];
+  } = {};
+
+  if (!instanceExecutionExplicitlyCleared) {
+    if (logicalConfig?.default_model !== undefined && logicalConfig.default_model !== null) {
+      merged.model = logicalConfig.default_model;
+    }
+    if (logicalConfig?.default_thinking_effort !== undefined && logicalConfig.default_thinking_effort !== null) {
+      merged.thinking_effort = logicalConfig.default_thinking_effort;
+    }
+    if (logicalConfig?.default_workspace_access !== undefined && logicalConfig.default_workspace_access !== null) {
+      merged.workspace_access = logicalConfig.default_workspace_access;
+    }
+  }
+
+  if (instanceConfig) {
+    if (instanceConfig.model !== undefined) merged.model = instanceConfig.model;
+    if (instanceConfig.thinking_effort !== undefined) merged.thinking_effort = instanceConfig.thinking_effort;
+    if (instanceConfig.workspace_access !== undefined) merged.workspace_access = instanceConfig.workspace_access;
+  }
+
+  if (req.execution_config !== undefined && req.execution_config !== null) {
+    if (req.execution_config.model !== undefined) merged.model = req.execution_config.model;
+    if (req.execution_config.thinking_effort !== undefined) {
+      merged.thinking_effort = req.execution_config.thinking_effort;
+    }
+    if (req.execution_config.workspace_access !== undefined) {
+      merged.workspace_access = req.execution_config.workspace_access;
+    }
+  }
+  if (req.model !== undefined) merged.model = req.model;
+  if (req.thinking_effort !== undefined) merged.thinking_effort = req.thinking_effort;
+  if (req.workspace_access !== undefined) merged.workspace_access = req.workspace_access ?? undefined;
+
+  return normalizeRuntimeExecutionConfig(merged);
 }

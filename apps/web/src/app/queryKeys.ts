@@ -79,6 +79,7 @@ export const queryKeys = {
   runOutputs: (taskId: string) => ["runOutputs", taskId] as const,
   runUsage: (runId: string) => ["runUsage", runId] as const,
   agentHistory: (agentId: string, filters: Record<string, string>) => ["agentHistory", agentId, filters] as const,
+  agentHistoryRunPrefix: ["agentHistoryRun"] as const,
   agentHistoryRun: (agentId: string, runId: string) => ["agentHistoryRun", agentId, runId] as const,
   computerRuntimes: (computerId: string) => ["computerRuntimes", computerId] as const,
   skillInstalls: ["skillInstalls"] as const,

@@ -1,13 +1,33 @@
-import { agentInstances, agentRuntimes, agents, appendEvent, computers, discussions, projects, runs } from "@artoo/db";
 import {
+  agentInstances,
+  agentRuntimes,
+  agents,
+  appendEvent,
+  computers,
+  discussions,
+  logicalAgentConfigurations,
+  projects,
+  projectSquads,
+  runs,
+} from "@artoo/db";
+import {
+  CapabilitySchema,
+  CreateComputerInstanceRequestSchema,
   ID_PREFIXES,
+  LogicalAgentConfigurationV1Schema,
+  PatchAgentInstanceRequestSchema,
+  ProvisionProjectTeamRequestSchema,
   SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1,
   WorktreeBaseConfigurationSchema,
+  extractInstanceExecutionConfig,
   isSingleTurnTextRuntime,
+  normalizeRuntimeExecutionConfig,
+  type Capability,
+  type RuntimeExecutionConfigV1,
   type WorktreeBaseConfiguration,
 } from "@artoo/domain";
 import { validateWorktreeBaseConfiguration, WorkspaceAllocationError } from "@artoo/protocol";
-import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { posix, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -19,7 +39,9 @@ import { buildEvent } from "./events.js";
 import { mapAgent, mapAgentInstance } from "./mappers.js";
 import { unconfirmedDisconnectRunIds, unsettledStandaloneExecutions } from "./services/execution-state.js";
 import { deleteResource } from "./services/resource-deletion-service.js";
+import { isWorkspaceTierRuntime } from "./services/runtime-tier.js";
 import { lockSchedulerConfiguration } from "./services/scheduler-configuration-fence.js";
+import { readProjectSquad } from "./services/team-resource-service.js";
 
 const WORKTREE_BASE_KEY = "worktree_workspace_base";
 const WORKTREE_FEATURE = "workspace-allocation.per-run-v1";
@@ -81,7 +103,27 @@ async function changeWorktreeBase(c: ServerContext, id: string, setting: Worktre
     }
     const currentConfig = instance.config as Record<string, unknown>;
     if (setting !== undefined && isSingleTurnTextRuntime(instance.runtime)) {
-      throw AppError.validation("Single-turn CLI runtimes do not support per-run worktree allocation");
+      const [registered] = await tx
+        .select({ status: agentRuntimes.status, capabilities: agentRuntimes.capabilities })
+        .from(agentRuntimes)
+        .where(
+          and(
+            eq(agentRuntimes.computerId, instance.computerId),
+            eq(agentRuntimes.organizationId, c.organizationId),
+            eq(agentRuntimes.runtime, instance.runtime),
+          ),
+        );
+      if (
+        !isWorkspaceTierRuntime(
+          c,
+          instance.computerId,
+          instance.runtime,
+          registered?.status ?? null,
+          registered?.capabilities as string[] | null,
+        )
+      ) {
+        throw AppError.validation("Single-turn CLI runtimes do not support per-run worktree allocation");
+      }
     }
     if (setting !== undefined) {
       try {
@@ -473,11 +515,13 @@ export function registerResourceRoutes(
     const c = requestContext(ctx, request);
     await requireAdministrator(c);
     const { id: projectId } = request.params as { id: string };
-    const body = (request.body ?? {}) as { members?: unknown };
-    if (!Array.isArray(body.members) || body.members.length === 0 || body.members.length > 16) {
-      throw AppError.validation("members must be a non-empty array of up to 16 entries");
+    const parsedBody = ProvisionProjectTeamRequestSchema.safeParse(request.body ?? {});
+    if (!parsedBody.success) {
+      throw AppError.validation("members must be a non-empty array of up to 16 valid entries", {
+        issues: parsedBody.error.issues,
+      });
     }
-    const entries = body.members as Array<Record<string, unknown>>;
+    const entries = parsedBody.data.members;
     const result = await c.db.transaction(async (tx) => {
       await lockSchedulerConfiguration(c, tx);
       const [project] = await tx
@@ -488,14 +532,11 @@ export function registerResourceRoutes(
       await requireAdministrator(c, tx);
       const createdAgents = [];
       const createdInstances = [];
+      const provisionedAgentIds: string[] = [];
       const now = c.clock.nowIso();
       for (const entry of entries) {
-        if (typeof entry.computer_id !== "string" || !entry.computer_id.trim())
-          throw AppError.validation("each member requires computer_id");
-        if (typeof entry.runtime !== "string" || !entry.runtime.trim())
-          throw AppError.validation("each member requires runtime");
-        const computerId = entry.computer_id.trim();
-        const runtime = entry.runtime.trim();
+        const computerId = entry.computer_id;
+        const runtime = entry.runtime;
         const [computer] = await tx
           .select()
           .from(computers)
@@ -522,7 +563,22 @@ export function registerResourceRoutes(
         if (!registered || registered.status !== "available") {
           throw AppError.conflict(`runtime ${runtime} is not available on computer ${computerId}`);
         }
-        const existingAgentId = typeof entry.agent_id === "string" ? entry.agent_id.trim() : undefined;
+        const available = (registered.capabilities as string[]) ?? [];
+        const singleTurnOnly =
+          isSingleTurnTextRuntime(runtime) &&
+          !isWorkspaceTierRuntime(c, computerId, runtime, registered.status, available);
+        if (singleTurnOnly) {
+          if (
+            c.supportsExecutionFeature?.(computerId, SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1) !== true ||
+            c.isSingleTurnRuntimeReady?.(computerId, runtime) !== true
+          ) {
+            throw AppError.conflict(
+              "Single-turn CLI runtime must be verified on the connected node before configuring an agent instance",
+            );
+          }
+        }
+        const executionConfig = resolveExecutionConfigInput(entry);
+        const existingAgentId = entry.agent_id;
         let agentRow = existingAgentId
           ? (
               await tx
@@ -539,15 +595,18 @@ export function registerResourceRoutes(
           : undefined;
         if (existingAgentId && !agentRow) throw AppError.notFound(`agent ${existingAgentId} not found`);
         if (!agentRow) {
-          const displayName =
-            typeof entry.display_name === "string" && entry.display_name.trim()
-              ? entry.display_name.trim().slice(0, 160)
-              : `${runtime}-${project.name}`.slice(0, 160);
-          const kind =
-            typeof entry.kind === "string" &&
-            ["coding", "reviewer", "planner", "integrator", "qa", "memory_curator", "mock"].includes(entry.kind)
-              ? entry.kind
-              : "coding";
+          const displayName = entry.display_name
+            ? entry.display_name.slice(0, 160)
+            : `${runtime}-${project.name}`.slice(0, 160);
+          const kind = entry.kind ?? "coding";
+          const requestedCaps = entry.capabilities ?? available;
+          if (requestedCaps.some((cap) => !available.includes(cap))) {
+            throw AppError.validation(`capabilities for ${displayName} must be supported by runtime ${runtime}`);
+          }
+          if (singleTurnOnly && requestedCaps.length > 0) {
+            throw AppError.validation("Single-turn CLI runtimes must declare empty capabilities");
+          }
+          const uniqueCaps = [...new Set(requestedCaps)];
           const [insertedAgent] = await tx
             .insert(agents)
             .values({
@@ -556,20 +615,72 @@ export function registerResourceRoutes(
               displayName,
               kind,
               status: "idle",
-              capabilities: [...new Set((registered.capabilities as string[]) ?? [])],
+              capabilities: uniqueCaps,
               createdAt: now,
             })
             .returning();
           agentRow = insertedAgent!;
           createdAgents.push(mapAgent(agentRow));
+
+          const hasLogicalConfig =
+            entry.role !== undefined ||
+            entry.description !== undefined ||
+            entry.instructions !== undefined ||
+            executionConfig !== null;
+          if (hasLogicalConfig) {
+            const validCaps = uniqueCaps.filter((cap): cap is Capability => CapabilitySchema.safeParse(cap).success);
+            const logicalConfig = LogicalAgentConfigurationV1Schema.parse({
+              version: 1,
+              display_name: displayName,
+              kind,
+              capabilities: validCaps,
+              role: entry.role ?? kind,
+              description: entry.description ?? "",
+              instructions: entry.instructions ?? "",
+              ...(executionConfig?.model !== undefined ? { default_model: executionConfig.model } : {}),
+              ...(executionConfig?.thinking_effort !== undefined
+                ? { default_thinking_effort: executionConfig.thinking_effort }
+                : {}),
+              ...(executionConfig?.workspace_access !== undefined
+                ? { default_workspace_access: executionConfig.workspace_access }
+                : {}),
+            });
+            await tx
+              .insert(logicalAgentConfigurations)
+              .values({
+                agentId: agentRow.id,
+                organizationId: c.organizationId,
+                revision: 1,
+                updatedByUserId: c.actorUserId,
+                updatedAt: now,
+                configuration: logicalConfig,
+              })
+              .onConflictDoUpdate({
+                target: logicalAgentConfigurations.agentId,
+                set: {
+                  updatedByUserId: c.actorUserId,
+                  updatedAt: now,
+                  configuration: logicalConfig,
+                  revision: sql`${logicalAgentConfigurations.revision}+1`,
+                },
+              });
+          }
         }
+        provisionedAgentIds.push(agentRow.id);
         const newId = c.idGen.generate(ID_PREFIXES.agentInstance);
         const memoryScope = buildMemoryScope(projectId, newId, c.idGen.generate("ms"));
+        if (
+          entry.workspace_root !== undefined &&
+          (entry.workspace_root.includes("\0") ||
+            !(posix.isAbsolute(entry.workspace_root) || win32.isAbsolute(entry.workspace_root)))
+        ) {
+          throw AppError.validation("workspace_root must be an absolute path on the execution computer");
+        }
         const workspaceRoot =
-          typeof entry.workspace_root === "string" &&
-          (posix.isAbsolute(entry.workspace_root) || win32.isAbsolute(entry.workspace_root))
+          entry.workspace_root !== undefined
             ? entry.workspace_root
             : buildIsolatedCloneWorkspace(project.defaultWorkspace, computer.os, projectId, newId);
+        const instanceConfig: Record<string, unknown> = executionConfig ? { execution: executionConfig } : {};
         const [insertedInstance] = await tx
           .insert(agentInstances)
           .values({
@@ -582,12 +693,37 @@ export function registerResourceRoutes(
             status: "idle",
             workspaceRoot,
             memoryScope,
-            config: {},
+            config: instanceConfig,
             createdAt: now,
           })
           .returning();
         createdInstances.push(mapAgentInstance(insertedInstance!));
       }
+      const priorSquad = await readProjectSquad(c, tx, projectId);
+      const mergedAgentIds = [...new Set([...priorSquad.agent_ids, ...provisionedAgentIds])].sort();
+      if (mergedAgentIds.length > 128) {
+        throw AppError.conflict("Project squad exceeds maximum of 128 agents");
+      }
+      await tx
+        .insert(projectSquads)
+        .values({
+          projectId,
+          organizationId: c.organizationId,
+          revision: 1,
+          updatedByUserId: c.actorUserId,
+          updatedAt: now,
+          agentIds: mergedAgentIds,
+        })
+        .onConflictDoUpdate({
+          target: projectSquads.projectId,
+          set: {
+            updatedByUserId: c.actorUserId,
+            updatedAt: now,
+            agentIds: mergedAgentIds,
+            revision: sql`${projectSquads.revision}+1`,
+          },
+        });
+      const squad = await readProjectSquad(c, tx, projectId);
       await appendEvent(
         tx,
         buildEvent(c, {
@@ -599,10 +735,11 @@ export function registerResourceRoutes(
           payload: {
             project_id: projectId,
             instance_ids: createdInstances.map((i) => i.id),
+            agent_ids: provisionedAgentIds,
           },
         }),
       );
-      return { agents: createdAgents, agent_instances: createdInstances };
+      return { agents: createdAgents, agent_instances: createdInstances, squad };
     });
     return reply.status(201).send(result);
   });
@@ -663,6 +800,23 @@ export function registerResourceRoutes(
     const displayName = typeof input.display_name === "string" ? input.display_name.trim() : runtime;
     if (!displayName || displayName.length > 160)
       throw AppError.validation("display_name must contain between 1 and 160 characters");
+
+    const parsedOptional = CreateComputerInstanceRequestSchema.pick({
+      kind: true,
+      role: true,
+      description: true,
+      instructions: true,
+      execution_config: true,
+      model: true,
+      thinking_effort: true,
+      workspace_access: true,
+    }).safeParse(input);
+    if (!parsedOptional.success) {
+      throw AppError.validation("invalid agent instance configuration", { issues: parsedOptional.error.issues });
+    }
+    const agentKind = parsedOptional.data.kind ?? "coding";
+    const executionConfig = resolveExecutionConfigInput(parsedOptional.data);
+
     const result = await c.db.transaction(async (tx) => {
       await lockSchedulerConfiguration(c, tx);
       if (projectId !== null) {
@@ -697,7 +851,10 @@ export function registerResourceRoutes(
         );
       if (!registered || registered.status !== "available")
         throw AppError.conflict("The computer must advertise an available runtime before it can be configured");
-      const singleTurnRuntime = isSingleTurnTextRuntime(runtime);
+      const available = registered.capabilities as string[];
+      const singleTurnRuntime =
+        isSingleTurnTextRuntime(runtime) &&
+        !isWorkspaceTierRuntime(c, computerId, runtime, registered.status, available);
       if (singleTurnRuntime) {
         if (
           c.supportsExecutionFeature?.(computerId, SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1) !== true ||
@@ -711,7 +868,6 @@ export function registerResourceRoutes(
           throw AppError.validation("Single-turn CLI runtimes do not support per-run worktree allocation");
         }
       }
-      const available = registered.capabilities as string[];
       // Separate workspaces can retain the same logical contributor. Selecting
       // an existing identity never edits its declarations or crosses an org.
       const [existingAgent] =
@@ -741,6 +897,7 @@ export function registerResourceRoutes(
       }
       await requireAdministrator(c, tx);
       const now = c.clock.nowIso();
+      const uniqueCaps = [...new Set(capabilities)];
       const agent =
         existingAgent ??
         (
@@ -750,15 +907,41 @@ export function registerResourceRoutes(
               id: c.idGen.generate(ID_PREFIXES.agent),
               organizationId: c.organizationId,
               displayName,
-              kind: "coding",
+              kind: agentKind,
               status: "idle",
-              capabilities: [...new Set(capabilities)],
+              capabilities: uniqueCaps,
               createdAt: now,
             })
             .returning()
         )[0]!;
+      if (
+        !existingAgent &&
+        (parsedOptional.data.role !== undefined ||
+          parsedOptional.data.description !== undefined ||
+          parsedOptional.data.instructions !== undefined)
+      ) {
+        const validCaps = uniqueCaps.filter((cap): cap is Capability => CapabilitySchema.safeParse(cap).success);
+        const logicalConfig = LogicalAgentConfigurationV1Schema.parse({
+          version: 1,
+          display_name: displayName,
+          kind: agentKind,
+          capabilities: validCaps,
+          role: parsedOptional.data.role ?? agentKind,
+          description: parsedOptional.data.description ?? "",
+          instructions: parsedOptional.data.instructions ?? "",
+        });
+        await tx.insert(logicalAgentConfigurations).values({
+          agentId: agent.id,
+          organizationId: c.organizationId,
+          revision: 1,
+          updatedByUserId: c.actorUserId,
+          updatedAt: now,
+          configuration: logicalConfig,
+        });
+      }
       const newInstanceId = c.idGen.generate(ID_PREFIXES.agentInstance);
       const memoryScope = buildMemoryScope(projectId, newInstanceId);
+      const instanceConfig: Record<string, unknown> = executionConfig ? { execution: executionConfig } : {};
       const [instance] = await tx
         .insert(agentInstances)
         .values({
@@ -771,7 +954,7 @@ export function registerResourceRoutes(
           status: "idle",
           workspaceRoot,
           memoryScope,
-          config: {},
+          config: instanceConfig,
           createdAt: now,
         })
         .returning();
@@ -789,6 +972,7 @@ export function registerResourceRoutes(
             runtime,
             project_id: projectId,
             ...(existingAgent ? { agent_id: existingAgent.id } : {}),
+            ...(executionConfig ? { execution_config: executionConfig } : {}),
           },
         }),
       );
@@ -801,9 +985,18 @@ export function registerResourceRoutes(
     const c = requestContext(ctx, request);
     await requireAdministrator(c);
     const { id } = request.params as { id: string };
-    const input = (request.body ?? {}) as { enabled?: unknown };
-    if (typeof input.enabled !== "boolean") throw AppError.validation("enabled must be a boolean");
-    const enabled = input.enabled;
+    const parsed = PatchAgentInstanceRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw AppError.validation("invalid agent instance update payload", { issues: parsed.error.issues });
+    }
+    const patch = parsed.data;
+    if (
+      patch.workspace_root !== undefined &&
+      (patch.workspace_root.includes("\0") ||
+        !(posix.isAbsolute(patch.workspace_root) || win32.isAbsolute(patch.workspace_root)))
+    ) {
+      throw AppError.validation("workspace_root must be an absolute path on the execution computer");
+    }
     return c.db.transaction(async (tx) => {
       await lockSchedulerConfiguration(c, tx);
       const [instance] = await tx
@@ -818,6 +1011,7 @@ export function registerResourceRoutes(
         )
         .for("update");
       if (!instance) throw AppError.notFound("agent instance not found");
+      await requireAdministrator(c, tx);
       const active = await tx
         .select({ id: runs.id })
         .from(runs)
@@ -829,11 +1023,68 @@ export function registerResourceRoutes(
           ),
         );
       if (active.length > 0) throw AppError.conflict("Stop the active run before changing this agent instance");
-      const [updated] = await tx
-        .update(agentInstances)
-        .set({ status: enabled ? "idle" : "disabled" })
-        .where(eq(agentInstances.id, id))
-        .returning();
+      if (
+        (patch.workspace_root !== undefined ||
+          patch.execution_config !== undefined ||
+          patch.model !== undefined ||
+          patch.thinking_effort !== undefined ||
+          patch.workspace_access !== undefined) &&
+        (await unconfirmedDisconnectRunIds(c, tx, { agentInstanceId: id })).length > 0
+      ) {
+        throw AppError.conflict("Confirm the disconnected process has stopped before changing this agent instance");
+      }
+
+      const currentConfig =
+        instance.config !== null && typeof instance.config === "object" && !Array.isArray(instance.config)
+          ? { ...(instance.config as Record<string, unknown>) }
+          : {};
+      const updates: Partial<typeof agentInstances.$inferInsert> = {};
+      if (patch.enabled !== undefined) {
+        updates.status = patch.enabled ? "idle" : "disabled";
+      }
+      if (patch.workspace_root !== undefined) {
+        updates.workspaceRoot = patch.workspace_root;
+      }
+
+      let nextExecutionConfig: RuntimeExecutionConfigV1 | null | undefined;
+      const updatingExecution =
+        patch.execution_config !== undefined ||
+        patch.model !== undefined ||
+        patch.thinking_effort !== undefined ||
+        patch.workspace_access !== undefined;
+      if (updatingExecution) {
+        const existingExecution = extractInstanceExecutionConfig(currentConfig);
+        if (
+          patch.execution_config === null &&
+          patch.model === undefined &&
+          patch.thinking_effort === undefined &&
+          patch.workspace_access === undefined
+        ) {
+          currentConfig.execution = null;
+          nextExecutionConfig = null;
+        } else {
+          const base: Partial<RuntimeExecutionConfigV1> =
+            patch.execution_config !== undefined && patch.execution_config !== null
+              ? { ...patch.execution_config }
+              : patch.execution_config === null
+                ? {}
+                : { ...(existingExecution ?? {}) };
+          if (patch.model !== undefined) base.model = patch.model;
+          if (patch.thinking_effort !== undefined) base.thinking_effort = patch.thinking_effort;
+          if (patch.workspace_access !== undefined) base.workspace_access = patch.workspace_access;
+          const normalized = normalizeRuntimeExecutionConfig(base);
+          if (normalized) {
+            currentConfig.execution = normalized;
+            nextExecutionConfig = normalized;
+          } else {
+            currentConfig.execution = null;
+            nextExecutionConfig = null;
+          }
+        }
+        updates.config = currentConfig;
+      }
+
+      const [updated] = await tx.update(agentInstances).set(updates).where(eq(agentInstances.id, id)).returning();
       await appendEvent(
         tx,
         buildEvent(c, {
@@ -841,12 +1092,39 @@ export function registerResourceRoutes(
           actorType: "user",
           actorId: c.actorUserId,
           correlationId: id,
-          payload: { agent_instance_id: id, enabled },
+          payload: {
+            agent_instance_id: id,
+            ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+            ...(patch.workspace_root !== undefined ? { workspace_root: patch.workspace_root } : {}),
+            ...(nextExecutionConfig !== undefined ? { execution_config: nextExecutionConfig } : {}),
+          },
         }),
       );
       return { agent_instance: mapAgentInstance(updated!) };
     });
   });
+}
+
+function resolveExecutionConfigInput(input: {
+  execution_config?: RuntimeExecutionConfigV1 | null;
+  model?: string | null;
+  thinking_effort?: RuntimeExecutionConfigV1["thinking_effort"];
+  workspace_access?: RuntimeExecutionConfigV1["workspace_access"];
+}): RuntimeExecutionConfigV1 | null {
+  if (
+    input.execution_config === undefined &&
+    input.model === undefined &&
+    input.thinking_effort === undefined &&
+    input.workspace_access === undefined
+  ) {
+    return null;
+  }
+  const base: Partial<RuntimeExecutionConfigV1> =
+    input.execution_config && typeof input.execution_config === "object" ? { ...input.execution_config } : {};
+  if (input.model !== undefined) base.model = input.model;
+  if (input.thinking_effort !== undefined) base.thinking_effort = input.thinking_effort;
+  if (input.workspace_access !== undefined) base.workspace_access = input.workspace_access;
+  return normalizeRuntimeExecutionConfig(base);
 }
 
 /** Older clients may register inventory without a project; it remains unassigned. */

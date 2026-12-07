@@ -3,11 +3,12 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
+import { formatExecutionSummary, runExecutionConfig } from "../app/agentPresets.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs, useSubscription } from "../app/RealtimeContext.js";
 import type { RunOutputChunk } from "../app/runOutputs.js";
 import type { BootstrapResponse } from "../api/types.js";
-import { Button, EmptyState, ErrorState, RunStatusBadge, Select } from "../ui/index.js";
+import { Badge, Button, EmptyState, ErrorState, RunStatusBadge, Select } from "../ui/index.js";
 import { TaskRoom } from "./TaskRoom.js";
 import { CancelRun } from "./CancelRun.js";
 
@@ -115,11 +116,13 @@ function RunConsole({
     .filter((event) => event.type === "run.output" && typeof event.payload.text === "string")
     .map((event) => String(event.payload.text));
   output.push(...liveOnly.map((chunk) => chunk.text));
+  const execConfig = runExecutionConfig(run);
   return (
     <div className="cowork-console-body">
       <div className="cowork-console-identity">
         <strong>{agent?.display_name ?? run.runtime_id}</strong>
         <span>{machine?.display_name ?? run.computer_id}</span>
+        <Badge>{formatExecutionSummary(run.runtime_id, execConfig)}</Badge>
         <RunStatusBadge status={run.status} />
       </div>
       <p className="cowork-snapshot-note">

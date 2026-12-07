@@ -35,6 +35,10 @@ import type {
   AuditBundleExport,
   SignedTaskAuditExportV1,
   TaskAuditBundle,
+  RuntimeExecutionConfigV1,
+  TeamPresetV1,
+  ThinkingEffort,
+  WorkspaceAccessMode,
 } from "@artoo/domain";
 
 /** Historical publication and the server's current availability projection are distinct. */
@@ -208,6 +212,12 @@ export interface AuditBundleResponse {
 export interface AuditBundleExportResponse {
   export: AuditBundleExport | SignedTaskAuditExportV1;
 }
+
+export interface TeamPresetsResponse {
+  presets: TeamPresetV1[];
+}
+
+export type { RuntimeExecutionConfigV1, TeamPresetV1, ThinkingEffort, WorkspaceAccessMode };
 
 /** The authenticated user. Fields align with the bootstrap user (#34 server locks the exact shape). */
 export interface SessionUser {

@@ -129,9 +129,9 @@ jobs:
           assert.notEqual(pkg.private, true);
           assert.equal(pkg.type, 'module');
           assert.deepEqual(pkg.bin, { artood: 'bin/artood.mjs' });
-          assert.deepEqual(pkg.os, ['win32', 'linux', 'darwin']);
-          assert.deepEqual(pkg.cpu, ['x64', 'arm64']);
-          assert.deepEqual(pkg.artoo?.platforms, ['win32-x64', 'linux-x64', 'darwin-arm64', 'darwin-x64']);
+          assert.deepEqual(pkg.os, ['win32']);
+          assert.deepEqual(pkg.cpu, ['x64']);
+          assert.deepEqual(pkg.artoo?.platforms, ['win32-x64']);
           assert.deepEqual(pkg.publishConfig, { access: 'public', registry: 'https://registry.npmjs.org/' });
           for (const key of ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies', 'workspaces']) assert.equal(pkg[key], undefined, `Unexpected ${key}`);
           assert.equal(pkg.artoo?.format, 'artoo.npm-daemon.v1');

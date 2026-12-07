@@ -51,7 +51,12 @@ import {
 import type { PreparedCleanDaemonConfiguration } from "./windows-clean-local-configuration.js";
 import type { ResearchOptions } from "./research.js";
 import type { SourceCommandDiagnostic } from "./source-command-diagnostics.js";
-import { APPLICATION_PUBLICATION_FEATURE_V1, SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1 } from "@artoo/domain";
+import {
+  APPLICATION_PUBLICATION_FEATURE_V1,
+  MULTI_CLI_WORKSPACE_FEATURE_V1,
+  RUNTIME_EXECUTION_CONFIG_FEATURE_V1,
+  SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1,
+} from "@artoo/domain";
 import type { SingleTurnRuntimeController } from "./cli-verification.js";
 import {
   prepareApplicationPublicationProfile,
@@ -277,6 +282,15 @@ export function createArtoodNode(options: ArtoodNodeOptions): ArtoodNode {
     !configuredFeatures.includes(SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1)
   ) {
     configuredFeatures.push(SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1);
+  }
+  const hasRegisteredRuntimes = (options.registry?.runtimes().length ?? 0) > 0;
+  if (hasRegisteredRuntimes) {
+    if (!configuredFeatures.includes(RUNTIME_EXECUTION_CONFIG_FEATURE_V1)) {
+      configuredFeatures.push(RUNTIME_EXECUTION_CONFIG_FEATURE_V1);
+    }
+    if (!configuredFeatures.includes(MULTI_CLI_WORKSPACE_FEATURE_V1)) {
+      configuredFeatures.push(MULTI_CLI_WORKSPACE_FEATURE_V1);
+    }
   }
   if (hello.execution_features !== undefined || configuredFeatures.length)
     hello.execution_features = configuredFeatures;

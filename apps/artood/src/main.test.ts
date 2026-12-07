@@ -356,8 +356,43 @@ describe("buildRegistry", () => {
     }
   });
   it("registers the configured runtime presets in order", () => {
-    const registry = buildRegistry(configWith({ runtimes: ["codex", "claude-code"], allowedRoots: ["/ws"] }));
-    expect(registry.runtimes().map((r) => r.runtime)).toEqual(["codex", "claude-code"]);
+    const registry = buildRegistry(
+      configWith({ runtimes: ["codex", "claude-code", "copilot", "agy"], allowedRoots: ["/ws"] }),
+    );
+    expect(registry.runtimes().map((r) => r.runtime)).toEqual(["codex", "claude-code", "copilot", "agy"]);
+  });
+
+  it("parses optional binary overrides for claude-code, copilot, and agy and rejects invalid paths", () => {
+    const cfg = loadConfigFromEnv({
+      ...baseEnv,
+      ARTOO_RUNTIMES: "codex,copilot,agy,claude-code",
+      ARTOO_CLAUDE_BINARY: process.execPath,
+      ARTOO_CLAUDE_PERMISSION_MODE: "acceptEdits",
+      ARTOO_COPILOT_BINARY: process.execPath,
+      ARTOO_AGY_BINARY: process.execPath,
+    });
+    expect(cfg.claude).toEqual({ binaryPath: process.execPath, permissionMode: "acceptEdits" });
+    expect(cfg.copilot).toEqual({ binaryPath: process.execPath });
+    expect(cfg.agy).toEqual({ binaryPath: process.execPath });
+    expect(() => loadConfigFromEnv({ ...baseEnv, ARTOO_COPILOT_BINARY: "relative.exe" })).toThrow(
+      /ARTOO_COPILOT_BINARY/,
+    );
+    expect(() => loadConfigFromEnv({ ...baseEnv, ARTOO_AGY_BINARY: "relative.exe" })).toThrow(/ARTOO_AGY_BINARY/);
+    expect(() => loadConfigFromEnv({ ...baseEnv, ARTOO_CLAUDE_PERMISSION_MODE: "invalid" })).toThrow(
+      /ARTOO_CLAUDE_PERMISSION_MODE/,
+    );
+  });
+
+  it("advertises runtime-execution-config.v1 and multi-cli-workspace.v1 and keeps Tier-2 copilot/agy from being stripped by singleTurnRuntime", () => {
+    const create = vi.spyOn(nodeRunner, "createArtoodNode");
+    try {
+      createNodeFromConfig(configWith({ runtimes: ["codex", "copilot", "agy"] }));
+      const nodeOpts = create.mock.calls[0]![0];
+      expect(nodeOpts.registry?.resolve("copilot")?.runtimeId).toBe("copilot");
+      expect(nodeOpts.registry?.resolve("agy")?.runtimeId).toBe("agy");
+    } finally {
+      create.mockRestore();
+    }
   });
 
   it("throws on an unknown preset name", () => {

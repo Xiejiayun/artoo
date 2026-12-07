@@ -5,6 +5,14 @@ export const DISCOVERABLE_CLI_IDS = ["codex", "claude-code", "copilot", "agy", "
 export const DiscoverableCliIdSchema = z.enum(DISCOVERABLE_CLI_IDS);
 export type DiscoverableCliId = z.infer<typeof DiscoverableCliIdSchema>;
 
+export const WORKSPACE_CAPABLE_CLI_IDS = ["codex", "claude-code", "copilot", "agy"] as const;
+export const WorkspaceCapableCliIdSchema = z.enum(WORKSPACE_CAPABLE_CLI_IDS);
+export type WorkspaceCapableCliId = z.infer<typeof WorkspaceCapableCliIdSchema>;
+
+export function isWorkspaceCapableCliId(runtime: string): runtime is WorkspaceCapableCliId {
+  return (WORKSPACE_CAPABLE_CLI_IDS as readonly string[]).includes(runtime);
+}
+
 /** Runtimes eligible for the narrow manual single-turn plain-text adapter slice. */
 export const SINGLE_TURN_TEXT_RUNTIME_IDS = ["copilot", "agy"] as const;
 export const SingleTurnTextRuntimeIdSchema = z.enum(SINGLE_TURN_TEXT_RUNTIME_IDS);
@@ -144,12 +152,24 @@ export const CliDiscoveryEntryV1Schema = z
       });
     }
 
-    if (entry.execution_status === "existing_runtime" && entry.id !== "codex" && entry.id !== "claude-code") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["execution_status"],
-        message: "existing_runtime is reserved for codex and claude-code",
-      });
+    if (entry.execution_status === "existing_runtime") {
+      if (!isWorkspaceCapableCliId(entry.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["execution_status"],
+          message: "existing_runtime is reserved for workspace-capable CLIs (codex, claude-code, copilot, agy)",
+        });
+      } else if (
+        (entry.id === "copilot" || entry.id === "agy") &&
+        entry.runtime_tier !== undefined &&
+        entry.runtime_tier !== "tier2_workspace_rw"
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["runtime_tier"],
+          message: "copilot/agy existing_runtime entries must declare tier2_workspace_rw",
+        });
+      }
     }
 
     if ((entry.execution_status === "unsupported" || entry.execution_status === "disabled") && entry.can_verify) {

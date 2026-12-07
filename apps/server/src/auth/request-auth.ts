@@ -133,12 +133,19 @@ export async function mayAdministerRoute(
     route === "/api/v1/skills/install" ||
     route === "/api/v1/projects" ||
     route === "/api/v1/projects/:id" ||
+    route === "/api/v1/projects/:id/team/provision" ||
     route === "/api/v1/computers/:id/instances" ||
     route === "/api/v1/computers/:id" ||
     route === "/api/v1/agents/:id" ||
     route === "/api/v1/agent-instances/:id" ||
     route === "/api/v1/agent-instances/:id/worktree-workspace-base" ||
-    route === "/api/v1/agent-instances/:id/project";
+    route === "/api/v1/agent-instances/:id/project" ||
+    route === "/api/v1/runs/:id/epoch-lease" ||
+    route === "/api/v1/runs/:id/epoch-heartbeat" ||
+    route === "/api/v1/runs/:id/epoch-expire" ||
+    route === "/api/v1/runs/:id/emergency-stop" ||
+    route === "/api/v1/runs/:id/confirm-closure" ||
+    route === "/api/v1/tasks/:id/failover";
   const ownDevice = route === "/api/v1/devices/:id/revoke";
   if (!adminOnly && !ownDevice) return true;
   if (principal.user.role === "owner" || principal.user.role === "admin") return true;

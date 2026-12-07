@@ -26,7 +26,17 @@ import { runtimeAvailable } from "./cli-resolver.js";
 import { createRegistryHeartbeat, createSystemResourceSampler } from "./heartbeat.js";
 import { createNativeSkillSampler } from "./native-skills.js";
 import { createArtoodNode, type ArtoodNode, type ArtoodNodeOptions } from "./node-runner.js";
-import { claudeCodeRuntime, codexRuntime, type CodexSettings, type RuntimePresetOptions } from "./runtimes.js";
+import {
+  agyRuntime,
+  claudeCodeRuntime,
+  codexRuntime,
+  copilotRuntime,
+  type AgySettings,
+  type ClaudeSettings,
+  type CodexSettings,
+  type CopilotSettings,
+  type RuntimePresetOptions,
+} from "./runtimes.js";
 import {
   createManagedBootstrap,
   validateManagedJournalBinding,
@@ -101,6 +111,8 @@ const ARTOOD_VERSION = "0.1.0";
 const RUNTIME_PRESETS: Record<string, (options: RuntimePresetOptions) => RuntimeRegistration> = {
   codex: codexRuntime,
   "claude-code": claudeCodeRuntime,
+  copilot: copilotRuntime,
+  agy: agyRuntime,
 };
 
 export interface ArtoodConfig {
@@ -113,6 +125,9 @@ export interface ArtoodConfig {
   /** Heartbeat interval override (ms); omitted = createArtoodNode's 10s default. */
   heartbeatIntervalMs?: number;
   codex?: CodexSettings;
+  claude?: ClaudeSettings;
+  copilot?: CopilotSettings;
+  agy?: AgySettings;
   /** Local operator choice; never controlled by a task or server payload. */
   reportArtifacts?: "default" | "none";
   /** Exact saved local binding; it remains present when new allocations are disabled. */
@@ -226,6 +241,37 @@ function codexSettingsFromEnv(env: NodeJS.ProcessEnv): CodexSettings {
     ...(model ? { model } : {}),
     ...(baseUrl ? { baseUrl, ...(env.ARTOO_CODEX_PROVIDER_KEY ? { apiKeyEnv: "ARTOO_CODEX_PROVIDER_KEY" } : {}) } : {}),
   };
+}
+
+function optionalBinaryFromEnv(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const binaryPath = env[key]?.trim() || undefined;
+  if (binaryPath && (!isAbsolute(binaryPath) || /[\u0000-\u001f\u007f]/.test(binaryPath))) {
+    throw new Error(`${key} must be an absolute program path`);
+  }
+  return binaryPath;
+}
+
+function claudeSettingsFromEnv(env: NodeJS.ProcessEnv): ClaudeSettings | undefined {
+  const binaryPath = optionalBinaryFromEnv(env, "ARTOO_CLAUDE_BINARY");
+  const rawMode = env.ARTOO_CLAUDE_PERMISSION_MODE?.trim() || undefined;
+  if (rawMode !== undefined && rawMode !== "dontAsk" && rawMode !== "acceptEdits" && rawMode !== "bypassPermissions") {
+    throw new Error("ARTOO_CLAUDE_PERMISSION_MODE must be dontAsk, acceptEdits, or bypassPermissions");
+  }
+  if (!binaryPath && !rawMode) return undefined;
+  return {
+    ...(binaryPath ? { binaryPath } : {}),
+    ...(rawMode ? { permissionMode: rawMode } : {}),
+  };
+}
+
+function copilotSettingsFromEnv(env: NodeJS.ProcessEnv): CopilotSettings | undefined {
+  const binaryPath = optionalBinaryFromEnv(env, "ARTOO_COPILOT_BINARY");
+  return binaryPath ? { binaryPath } : undefined;
+}
+
+function agySettingsFromEnv(env: NodeJS.ProcessEnv): AgySettings | undefined {
+  const binaryPath = optionalBinaryFromEnv(env, "ARTOO_AGY_BINARY");
+  return binaryPath ? { binaryPath } : undefined;
 }
 
 function splitList(value: string | undefined, separators: RegExp = /[;,]/): string[] {
@@ -402,6 +448,9 @@ function configFromEnv(
           ]),
         )
       : undefined;
+  const claude = claudeSettingsFromEnv(env);
+  const copilot = copilotSettingsFromEnv(env);
+  const agy = agySettingsFromEnv(env);
   return {
     url,
     nodeId,
@@ -409,6 +458,9 @@ function configFromEnv(
     allowedRoots,
     trustedExecution: env.ARTOO_TRUSTED_EXECUTION === "1",
     codex: codexSettingsFromEnv(env),
+    ...(claude ? { claude } : {}),
+    ...(copilot ? { copilot } : {}),
+    ...(agy ? { agy } : {}),
     ...(reportArtifacts ? { reportArtifacts } : {}),
     ...managed,
     ...(env.ARTOO_SCHEDULER_ENABLED === "1" ? { scheduler: true as const } : {}),
@@ -450,6 +502,9 @@ export function buildRegistry(config: ArtoodConfig): AdapterRegistry {
       productBootstrapGit: config.productBootstrapGit,
       ...(config.reportArtifacts === "none" ? { artifacts: [] } : {}),
       ...(name === "codex" ? { codex: config.codex } : {}),
+      ...(name === "claude-code" && config.claude ? { claude: config.claude } : {}),
+      ...(name === "copilot" && config.copilot ? { copilot: config.copilot } : {}),
+      ...(name === "agy" && config.agy ? { agy: config.agy } : {}),
     });
   });
   return createAdapterRegistry(registrations);
@@ -522,8 +577,14 @@ export function createNodeFromConfig(
   if (config.ownedResultProfilesFile && (!binding || config.allowNewAllocations !== true))
     throw new Error("Owned-result profiles require a prepared journal with fresh allocations enabled");
   const registry = buildRegistry(config);
+  const binaryOverrides: Partial<Record<"codex" | "claude-code" | "copilot" | "agy", string>> = {
+    ...(config.codex?.binaryPath ? { codex: config.codex.binaryPath } : {}),
+    ...(config.claude?.binaryPath ? { "claude-code": config.claude.binaryPath } : {}),
+    ...(config.copilot?.binaryPath ? { copilot: config.copilot.binaryPath } : {}),
+    ...(config.agy?.binaryPath ? { agy: config.agy.binaryPath } : {}),
+  };
   const singleTurnRuntime = createSingleTurnRuntimeController({
-    ...(config.codex?.binaryPath ? { binaryOverrides: { codex: config.codex.binaryPath } } : {}),
+    ...(Object.keys(binaryOverrides).length > 0 ? { binaryOverrides } : {}),
     registeredRuntimes: new Set(config.runtimes),
     registry,
     supportedRuntimes: new Set(["copilot"]),
@@ -546,8 +607,19 @@ export function createNodeFromConfig(
       resources: createSystemResourceSampler({ workspaceRoots: config.allowedRoots }),
       nativeSkillsForRuntime: createNativeSkillSampler({ workspaceRoots: config.allowedRoots }),
       cliDiscovery: () => singleTurnRuntime.snapshot(),
-      statusForRuntime: (runtime) =>
-        runtimeAvailable(runtime, runtime === "codex" ? config.codex?.binaryPath : undefined) ? "available" : "missing",
+      statusForRuntime: (runtime) => {
+        const binaryPath =
+          runtime === "codex"
+            ? config.codex?.binaryPath
+            : runtime === "claude-code"
+              ? config.claude?.binaryPath
+              : runtime === "copilot"
+                ? config.copilot?.binaryPath
+                : runtime === "agy"
+                  ? config.agy?.binaryPath
+                  : undefined;
+        return runtimeAvailable(runtime, binaryPath) ? "available" : "missing";
+      },
     }),
     uploadArtifact: createArtifactUploader(config.url, config.nodeId),
     workspace: { worktreeBaseRepo: config.worktreeBaseRepo, allowedRoots: config.allowedRoots },

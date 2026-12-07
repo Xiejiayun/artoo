@@ -29,6 +29,10 @@ export const NodeHostPlatformSchema = z.enum(["windows", "linux", "macos"]);
 export const NODE_HOST_PLATFORMS = NodeHostPlatformSchema.options;
 export type NodeHostPlatform = z.infer<typeof NodeHostPlatformSchema>;
 
+export const NodeHostArchitectureSchema = z.enum(["x64", "arm64"]);
+export const NODE_HOST_ARCHITECTURES = NodeHostArchitectureSchema.options;
+export type NodeHostArchitecture = z.infer<typeof NodeHostArchitectureSchema>;
+
 export const DaemonConnectConfigV1Schema = z
   .object({
     version: z.literal(1),
@@ -37,6 +41,7 @@ export const DaemonConnectConfigV1Schema = z
       .string()
       .regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/),
     supported_platforms: z.array(NodeHostPlatformSchema).min(1),
+    supported_architectures: z.array(NodeHostArchitectureSchema).min(1).optional(),
   })
   .strict();
 export type DaemonConnectConfigV1 = z.infer<typeof DaemonConnectConfigV1Schema>;

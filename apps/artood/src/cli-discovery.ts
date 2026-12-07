@@ -26,8 +26,8 @@ export interface ControlledCliSpec {
 export const CONTROLLED_CLI_CATALOG: readonly ControlledCliSpec[] = Object.freeze([
   Object.freeze({ id: "codex", displayName: "Codex", command: "codex", kind: "existing" }),
   Object.freeze({ id: "claude-code", displayName: "Claude Code", command: "claude", kind: "existing" }),
-  Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "single_turn" }),
-  Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "single_turn" }),
+  Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "existing" }),
+  Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "existing" }),
   Object.freeze({ id: "gemini", displayName: "Gemini CLI", command: "gemini", kind: "unsupported" }),
   Object.freeze({ id: "opencode", displayName: "OpenCode", command: "opencode", kind: "unsupported" }),
   Object.freeze({ id: "cursor", displayName: "Cursor CLI", command: "cursor", kind: "unsupported" }),
@@ -181,6 +181,12 @@ export function inspectCliEntrypoint(
       if (match) return match;
     }
   }
+  if (platform === "win32") {
+    for (const candidate of knownWindowsCliCandidates(command, env)) {
+      const match = checkCandidate(candidate, ".exe");
+      if (match) return match;
+    }
+  }
   return { status: "missing" };
 }
 
@@ -228,7 +234,9 @@ export function probeCliVersionAndIdentity(
       const version = cleanVersion(named ?? bare);
       if (!version) return { confirmed: false, version: null };
       if (!named) {
-        const help = runBoundedCliProbe(resolved.executable, [...resolved.prefixArgs, "acp", "--help"], env, timeoutMs);
+        const help =
+          runBoundedCliProbe(resolved.executable, [...resolved.prefixArgs, "acp", "--help"], env, timeoutMs) ??
+          runBoundedCliProbe(resolved.executable, [...resolved.prefixArgs, "--help"], env, timeoutMs);
         if (!help || !/antigravity/i.test(help)) return { confirmed: false, version: null };
       }
       return { confirmed: true, version };
@@ -290,7 +298,22 @@ function mapFailureOutcome(status: CliConnectionVerificationOutcomeV1["status"])
   }
 }
 
-const QUALIFIED_SINGLE_TURN_PLATFORMS = new Set(["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"]);
+const QUALIFIED_SINGLE_TURN_PLATFORMS = new Set(["win32-x64"]);
+
+function knownWindowsCliCandidates(command: string, env: NodeJS.ProcessEnv): string[] {
+  const localAppData = Object.entries(env).find(([key]) => key.toLowerCase() === "localappdata")?.[1];
+  if (!localAppData || !isAbsolute(localAppData)) return [];
+  switch (command) {
+    case "codex":
+      return [join(localAppData, "Programs", "OpenAI", "Codex", "bin", "codex.exe")];
+    case "copilot":
+      return [join(localAppData, "GitHubCopilotCLI", "copilot.exe")];
+    case "agy":
+      return [join(localAppData, "agy", "bin", "agy.exe")];
+    default:
+      return [];
+  }
+}
 
 function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySamplerOptions): CliDiscoveryEntryV1 {
   const { spec } = candidate;
@@ -326,33 +349,37 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       can_dispatch: false,
     };
   }
-  if (spec.kind === "existing") {
-    const registered = options.registeredRuntimes?.has(spec.id) ?? false;
-    return registered
-      ? {
-          id: spec.id,
-          display_name: spec.displayName,
-          runtime_tier,
-          install_status: "installed",
-          execution_status: "existing_runtime",
-          version: candidate.version,
-          reason_code: "existing_runtime",
-          reason: "已就绪（既有运行时）",
-          can_verify: false,
-          can_dispatch: true,
-        }
-      : {
-          id: spec.id,
-          display_name: spec.displayName,
-          runtime_tier,
-          install_status: "installed",
-          execution_status: "disabled",
-          version: candidate.version,
-          reason_code: "disabled_by_operator",
-          reason: "已安装，当前节点未注册此运行时",
-          can_verify: false,
-          can_dispatch: false,
-        };
+  const isRegistered = options.registeredRuntimes?.has(spec.id) ?? false;
+  if (
+    isRegistered &&
+    (spec.id === "codex" || spec.id === "claude-code" || spec.id === "copilot" || spec.id === "agy")
+  ) {
+    return {
+      id: spec.id,
+      display_name: spec.displayName,
+      runtime_tier: "tier2_workspace_rw",
+      install_status: "installed",
+      execution_status: "existing_runtime",
+      version: candidate.version,
+      reason_code: "existing_runtime",
+      reason: "Ready (workspace execution runtime)",
+      can_verify: false,
+      can_dispatch: true,
+    };
+  }
+  if (spec.id === "codex" || spec.id === "claude-code") {
+    return {
+      id: spec.id,
+      display_name: spec.displayName,
+      runtime_tier,
+      install_status: "installed",
+      execution_status: "disabled",
+      version: candidate.version,
+      reason_code: "disabled_by_operator",
+      reason: "Installed, but this runtime is not registered on the node",
+      can_verify: false,
+      can_dispatch: false,
+    };
   }
   if (!isSingleTurnTextRuntime(spec.id)) {
     return {

@@ -599,8 +599,8 @@ export function createAcpSingleTurnAdapter(options: AcpSingleTurnAdapterOptions)
     runtimeId: "acp-single-turn",
 
     async start(config: AgentInstanceConfig): Promise<AgentInstanceHandle> {
-      if (!new Set(["win32-x64", "linux-x64", "darwin-arm64", "darwin-x64"]).has(`${platform}-${arch}`)) {
-        throw new Error(`Single-turn execution requires a qualified desktop platform (got ${platform}/${arch})`);
+      if (`${platform}-${arch}` !== "win32-x64") {
+        throw new Error(`Single-turn execution requires Windows x64 (got ${platform}/${arch})`);
       }
       if (!isSingleTurnTextRuntime(config.runtime)) {
         throw new Error(`Unsupported single-turn runtime '${config.runtime}'`);

@@ -101,6 +101,8 @@ export function createSingleTurnRuntimeController(
   const syncRegistry = (): void => {
     if (!options.registry) return;
     for (const runtime of ["copilot", "agy"] as const) {
+      // Never overwrite or remove a runtime that was explicitly registered as a Tier-2 workspace preset.
+      if (options.registeredRuntimes?.has(runtime)) continue;
       const candidate = sampler.candidate(runtime);
       const record = verifiedByRuntime.get(runtime);
       const ready =

@@ -7,19 +7,21 @@ import {
 import type { RunEvent } from "@artoo/protocol";
 import { createStructuredActivity } from "./structured-activity.js";
 
-export type ProcessOutputFormat = "plain" | "codex-json" | "claude-json";
+export type ProcessOutputFormat = "plain" | "codex-json" | "claude-json" | "copilot-json" | "agy-json";
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as RecordValue) : undefined;
 
 /**
- * JSONL contracts: https://developers.openai.com/codex/noninteractive/ and
- * https://code.claude.com/docs/en/headless. Intermediate assistant/tool messages
+ * JSONL contracts: Codex, Claude Code, GitHub Copilot CLI (`--output-format json --stream on`),
+ * and Antigravity CLI (`--output-format stream-json`). Intermediate assistant/tool messages
  * remain audit output; only the terminal provider answer becomes room chat.
  */
 export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (text: string) => string) {
   const activity = createStructuredActivity(format, sanitize);
   let candidate: string | undefined;
+  let copilotStreamedText = "";
+  let agyStreamedText = "";
   let answer: string | undefined;
   let usage: RunUsagePayload | undefined;
   let sessionId: string | undefined;
@@ -31,9 +33,12 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
       const number = value?.[key];
       return typeof number === "number" && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
     };
-    const input = count("input_tokens"),
+    const input = count("input_tokens") ?? count("prompt_tokens"),
       output = count("output_tokens");
-    const cached = count(format === "claude-json" ? "cache_read_input_tokens" : "cached_input_tokens");
+    const cached =
+      count(format === "claude-json" ? "cache_read_input_tokens" : "cached_input_tokens") ??
+      count("cache_read_tokens") ??
+      count("cache_read");
     if (input !== undefined) fields.input_tokens = input;
     if (output !== undefined) fields.output_tokens = output;
     if (cached !== undefined) fields.cached_input_tokens = cached;
@@ -43,6 +48,24 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
     }
     if (sessionId !== undefined) fields.provider_session_id = sessionId;
     if (Object.keys(fields).length > 0) usage = fields;
+  }
+
+  function recordCandidateText(raw: unknown) {
+    if (typeof raw !== "string") return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const valid = RunAnswerPayloadSchema.safeParse({ text: trimmed });
+    if (valid.success) candidate = valid.data.text;
+    else if (trimmed.length > 200_000) failure = "assistant answer exceeds 200000 characters";
+  }
+
+  function recordFinalAnswerText(raw: unknown) {
+    if (typeof raw !== "string") return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const valid = RunAnswerPayloadSchema.safeParse({ text: trimmed });
+    if (valid.success) answer = valid.data.text;
+    else if (trimmed.length > 200_000) failure = "assistant answer exceeds 200000 characters";
   }
 
   return {
@@ -96,6 +119,124 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
         if (valid.success) answer = valid.data.text;
         else if (typeof event.result === "string" && event.result.length > 200_000)
           failure = "assistant answer exceeds 200000 characters";
+      } else if (format === "copilot-json") {
+        const data = record(event.data);
+        if (event.type === "session.start" && typeof data?.sessionId === "string" && data.sessionId.length <= 500) {
+          sessionId = data.sessionId;
+        } else if (event.type === "assistant.message_start") {
+          copilotStreamedText = "";
+        } else if (event.type === "assistant.message_delta" && typeof data?.deltaContent === "string") {
+          if (copilotStreamedText.length <= 200_001) copilotStreamedText += data.deltaContent;
+        } else if (event.type === "assistant.message") {
+          const content = typeof data?.content === "string" ? data.content : copilotStreamedText;
+          if (content.trim().length > 0) recordCandidateText(content);
+          copilotStreamedText = "";
+        } else if (event.type === "session.usage_checkpoint" && Array.isArray(data?.promptCacheBreakState)) {
+          let promptTokens: number | undefined;
+          let cacheRead: number | undefined;
+          for (const rawEntry of data.promptCacheBreakState) {
+            const models = record(record(rawEntry)?.models);
+            if (!models) continue;
+            for (const rawModel of Object.values(models)) {
+              const metrics = record(rawModel);
+              if (typeof metrics?.prompt_tokens === "number" && Number.isSafeInteger(metrics.prompt_tokens)) {
+                promptTokens = metrics.prompt_tokens;
+              }
+              if (typeof metrics?.cache_read === "number" && Number.isSafeInteger(metrics.cache_read)) {
+                cacheRead = metrics.cache_read;
+              }
+            }
+          }
+          if (promptTokens !== undefined || cacheRead !== undefined) {
+            saveUsage({ prompt_tokens: promptTokens, cache_read: cacheRead });
+          }
+        } else if (event.type === "error" || event.type === "session.error") {
+          const errorMsg =
+            typeof data?.message === "string"
+              ? data.message
+              : typeof event.message === "string"
+                ? event.message
+                : "provider reported a failed turn";
+          failure = errorMsg;
+          answer = undefined;
+        } else if (event.type === "result") {
+          if (typeof event.sessionId === "string" && event.sessionId.length <= 500) sessionId = event.sessionId;
+          const exitCode = typeof event.exitCode === "number" ? event.exitCode : 0;
+          if (exitCode !== 0) {
+            failure =
+              typeof event.error === "string" && event.error.trim().length > 0
+                ? event.error.trim()
+                : `provider exited with code ${exitCode}`;
+            answer = undefined;
+          } else {
+            if (candidate !== undefined) answer = candidate;
+            else if (copilotStreamedText.trim().length > 0) recordFinalAnswerText(copilotStreamedText);
+          }
+          if (sessionId !== undefined && usage === undefined) {
+            usage = { provider_session_id: sessionId };
+          } else if (sessionId !== undefined && usage !== undefined && usage.provider_session_id === undefined) {
+            usage = { ...usage, provider_session_id: sessionId };
+          }
+        }
+      } else if (format === "agy-json") {
+        if (event.event === "init") {
+          if (typeof event.conversation_id === "string" && event.conversation_id.length <= 500) {
+            sessionId = event.conversation_id;
+          }
+        } else if (event.event === "step_update") {
+          const update = record(event.step_update);
+          if (!update) return observed;
+          if (typeof update.conversation_id === "string" && update.conversation_id.length <= 500) {
+            sessionId = update.conversation_id;
+          }
+          if (update.step_type === "agent_response") {
+            if (typeof update.text_delta === "string") {
+              if (agyStreamedText.length <= 200_001) agyStreamedText += update.text_delta;
+            }
+            if (update.state === "DONE") {
+              if (agyStreamedText.trim().length > 0) recordCandidateText(agyStreamedText);
+              agyStreamedText = "";
+              if (update.usage) saveUsage(record(update.usage));
+            }
+          }
+        } else if (event.event === "result") {
+          const res = record(event.result);
+          if (!res) return observed;
+          if (
+            typeof res.conversation_id === "string" &&
+            res.conversation_id.length > 0 &&
+            res.conversation_id.length <= 500
+          ) {
+            sessionId = res.conversation_id;
+          }
+          saveUsage(record(res.usage));
+          if (res.status !== "SUCCESS") {
+            failure =
+              typeof res.error === "string" && res.error.trim().length > 0
+                ? res.error.trim()
+                : "provider reported a failed turn";
+            answer = undefined;
+            return observed;
+          }
+          if (typeof res.response === "string" && res.response.trim().length > 0) {
+            recordFinalAnswerText(res.response);
+          } else if (candidate !== undefined) {
+            answer = candidate;
+          } else if (Array.isArray(res.denied_actions) && res.denied_actions.length > 0) {
+            const deniedNames = res.denied_actions
+              .map((entry) => {
+                const item = record(entry);
+                return typeof item?.action === "string"
+                  ? item.action
+                  : typeof item?.display_name === "string"
+                    ? item.display_name
+                    : "tool";
+              })
+              .join(", ");
+            failure = `Antigravity CLI denied required tool action(s) in headless mode: ${deniedNames}`;
+            answer = undefined;
+          }
+        }
       } else {
         // Deterministic/custom adapters may deliberately emit protocol frames.
         // Plain logs or provider-shaped JSON are never guessed to be answers.

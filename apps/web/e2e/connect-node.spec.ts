@@ -1,18 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-test("computer connection uses the official npm package on Windows, Linux, and macOS", async ({
-  page,
-  context,
-}, testInfo) => {
+test("computer connection uses the official npm package on Windows x64", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/computers");
-  for (const platform of ["windows", "linux", "macos"]) {
+  for (const platform of ["windows"]) {
     await page
       .getByRole("region", { name: "Computers", exact: true })
       .getByRole("button", { name: "Connect Local Node", exact: true })
       .click();
     const dialog = page.getByRole("dialog", { name: "Connect Local Node", exact: true });
-    await expect(dialog.getByText(/Requires Node.js 24\+ and npm 11\+/)).toContainText("official npm package");
+    await expect(dialog.getByText(/Requires Windows x64, Node.js 24\+/)).toContainText("official npm package");
     await dialog.getByLabel("Target operating system").selectOption(platform);
     const response = page.waitForResponse(
       (item) => item.url().endsWith("/api/v1/devices/pairings") && item.request().method() === "POST",
