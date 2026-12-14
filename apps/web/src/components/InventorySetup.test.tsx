@@ -185,6 +185,54 @@ describe("Resource setup", () => {
     expect(registerAgent).not.toHaveBeenCalled();
   });
 
+  it("switches from Antigravity to Grok without carrying over a different CLI's model or effort", async () => {
+    const user = userEvent.setup();
+    const registerAgent = vi.fn(async () => ({}));
+    const capabilities = ["code.read", "code.modify", "code.review"] as AgentRuntime["capabilities"];
+    renderWithProviders(
+      <AgentRegistration
+        computerId="computer_local_mock"
+        runtimes={[
+          { ...runtime, id: "rt_agy", runtime: "agy", capabilities },
+          { ...runtime, id: "rt_grok", runtime: "grok", capabilities },
+        ]}
+        allowedRoots={["C:/ArtooWorkspaces"]}
+      />,
+      { client: fakeApi({ bootstrap: async () => bootstrapFixture(), registerAgent }) },
+    );
+    await user.click(await screen.findByRole("button", { name: "Create instance" }));
+    await user.selectOptions(screen.getByLabelText("Agent"), "__new__");
+    await user.type(screen.getByLabelText("Agent display name"), "Workspace reader");
+    await user.type(screen.getByLabelText("Model (optional)"), "gemini-fixture");
+    await user.selectOptions(screen.getByLabelText("Thinking effort"), "medium");
+    await user.selectOptions(screen.getByLabelText("Workspace access"), "readonly");
+    await user.selectOptions(screen.getByLabelText("Agent runtime"), "grok");
+    expect(screen.getByLabelText("Model (optional)")).toHaveValue("");
+    expect(screen.getByLabelText("Thinking effort")).toHaveValue("");
+    expect(screen.getByText(/Uses xAI Grok Build/)).toBeVisible();
+    await user.type(screen.getByLabelText("Model (optional)"), "grok-fixture");
+    await user.selectOptions(screen.getByLabelText("Thinking effort"), "high");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create instance" }));
+    await waitFor(() =>
+      expect(registerAgent).toHaveBeenCalledWith(
+        "computer_local_mock",
+        {
+          project_id: "proj_artoo",
+          runtime: "grok",
+          display_name: "Workspace reader",
+          workspace_root: "C:/ArtooWorkspaces",
+          execution_config: {
+            version: 1,
+            model: "grok-fixture",
+            thinking_effort: "high",
+            workspace_access: "readonly",
+          },
+        },
+        expect.any(String),
+      ),
+    );
+  });
+
   it("supports workspace-capable agy/copilot runtimes with model, thinking effort, and workspace access", async () => {
     const user = userEvent.setup();
     const registerAgent = vi.fn(async () => ({}));

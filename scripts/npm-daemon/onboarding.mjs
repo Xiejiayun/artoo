@@ -127,7 +127,7 @@ export async function connectComputer({
   if (existing) {
     output("Using this computer's saved device. The new pairing code was not consumed.\n");
     const enrolled = await finishEnrollment(existing, directory, fetchImpl);
-    const { claudeBinary: _c, copilotBinary: _cp, agyBinary: _a, ...baseEnrolled } = enrolled;
+    const { claudeBinary: _c, copilotBinary: _cp, agyBinary: _a, grokBinary: _grok, ...baseEnrolled } = enrolled;
     saveConnection(directory, { ...baseEnrolled, ...discovered });
     return start({ directory, packageDirectory: installation, env, output });
   }
@@ -156,7 +156,7 @@ export async function connectComputer({
   saveConnection(directory, connection);
   await finishEnrollment(connection, directory, fetchImpl);
   output(
-    `Computer paired and enrolled. ${discovered.runtimes.length ? `Detected ${discovered.runtimes.join(", ")}.` : "No model CLI found yet. Install and sign in to Codex, Antigravity (agy), GitHub Copilot, or Claude Code, then stop/start Artoo to detect it before running tasks."}\n`,
+    `Computer paired and enrolled. ${discovered.runtimes.length ? `Detected ${discovered.runtimes.join(", ")}.` : "No model CLI found yet. Install and sign in to Codex, Antigravity (agy), Grok Build, GitHub Copilot, or Claude Code, then stop/start Artoo to detect it before running tasks."}\n`,
   );
   return start({ directory, packageDirectory: installation, env, output });
 }
@@ -168,7 +168,7 @@ export async function savedConnectionEnvironment(env = process.env, { fetchImpl 
   let connection = loadConnection(directory);
   connection = await finishEnrollment(connection, directory, fetchImpl);
   const discovered = discoverRuntimes(env);
-  const { claudeBinary: _c, copilotBinary: _cp, agyBinary: _a, ...baseConnection } = connection;
+  const { claudeBinary: _c, copilotBinary: _cp, agyBinary: _a, grokBinary: _grok, ...baseConnection } = connection;
   const current = { ...baseConnection, ...discovered };
   saveConnection(directory, current);
   return { directory, connection: current, env: connectionEnvironment(current, env) };

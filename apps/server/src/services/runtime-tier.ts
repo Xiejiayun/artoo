@@ -1,5 +1,25 @@
-import { MULTI_CLI_WORKSPACE_FEATURE_V1, isSingleTurnTextRuntime, type CliDiscoveryInventoryV1 } from "@artoo/domain";
+import {
+  MULTI_CLI_WORKSPACE_FEATURE_V1,
+  isDispatchableWorkspaceCli,
+  isSingleTurnTextRuntime,
+  type CliDiscoveryInventoryV1,
+} from "@artoo/domain";
 import type { ServerContext } from "../context.js";
+
+export function grokDispatchBlockReason(
+  ctx: Pick<ServerContext, "aiDataSharingPolicy">,
+  discovery: CliDiscoveryInventoryV1 | undefined,
+): string | undefined {
+  const policy = ctx.aiDataSharingPolicy;
+  if (policy?.mode !== "external" || !policy.providers.some((provider) => provider.id === "xai")) {
+    return "Grok Build requires xAI (provider id: xai) in the server's AI data sharing disclosure";
+  }
+  const entry = discovery?.entries.find((item) => item.id === "grok");
+  if (!isDispatchableWorkspaceCli(entry)) {
+    return "The connected Windows daemon must report Grok Build as an available workspace runtime";
+  }
+  return undefined;
+}
 
 /**
  * Determine whether a runtime on a given computer is currently operating as a
@@ -24,15 +44,7 @@ export function isWorkspaceTierRuntime(
   if (runtimeStatus !== "available") return false;
   const discovery = cliDiscoveryOverride ?? ctx.getCliDiscovery?.(computerId);
   const entry = discovery?.entries.find((item) => item.id === runtime);
-  if (
-    entry &&
-    entry.install_status === "installed" &&
-    entry.execution_status === "existing_runtime" &&
-    entry.runtime_tier === "tier2_workspace_rw" &&
-    entry.can_dispatch === true
-  ) {
-    return true;
-  }
+  if (isDispatchableWorkspaceCli(entry)) return true;
   const caps = Array.isArray(runtimeCapabilities) ? runtimeCapabilities : [];
   if (caps.length > 0 && ctx.supportsExecutionFeature?.(computerId, MULTI_CLI_WORKSPACE_FEATURE_V1) === true) {
     // Do not bypass an explicit tier1_readonly / ready_single_turn discovery entry.

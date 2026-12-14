@@ -170,6 +170,7 @@ describe("Multi-CLI Tier-2 execution config, PATCH instance config, team provisi
       .where(eq(logicalAgentConfigurations.agentId, uiAgent.id));
     expect(uiConfig?.configuration).toMatchObject({
       role: "UI/UX Design & Frontend Styling",
+      default_runtime: "agy",
       default_model: "gemini-4-neon",
       default_thinking_effort: "medium",
       default_workspace_access: "workspace_rw",
@@ -312,6 +313,14 @@ describe("Multi-CLI Tier-2 execution config, PATCH instance config, team provisi
       })
     ).json().task.id as string;
     await server.app.inject({ method: "POST", url: `/api/v1/tasks/${archTask}/ready` });
+    const readOnlyWorktree = await server.app.inject({
+      method: "POST",
+      url: `/api/v1/tasks/${archTask}/assign`,
+      payload: { mode: "manual", agent_instance_id: architectInstance.id, branch_backed: true },
+    });
+    expect(readOnlyWorktree.statusCode, readOnlyWorktree.body).toBe(409);
+    expect(readOnlyWorktree.json().error.details.reason).toBe("readonly_workspace_conflict");
+    expect(sent.some((message) => message.type === "run.start")).toBe(false);
     const archAssign = await server.app.inject({
       method: "POST",
       url: `/api/v1/tasks/${archTask}/assign`,
@@ -320,7 +329,41 @@ describe("Multi-CLI Tier-2 execution config, PATCH instance config, team provisi
     expect(archAssign.statusCode, archAssign.body).toBe(200);
     const archStart = sent.find((m) => m.type === "run.start");
     expect(archStart?.type === "run.start" && archStart.payload.policy_snapshot.filesystem_write_scope).toEqual([]);
+    expect(
+      archStart?.type === "run.start" && archStart.payload.context_pack.payload?.policy.filesystem_write_scope,
+    ).toEqual([]);
+    expect(archStart?.type === "run.start" && archStart.payload.artifact_rules.paths).toEqual([]);
     expect(archStart?.type === "run.start" && archStart.payload.execution_config?.workspace_access).toBe("readonly");
+
+    const alternateInstance = await server.app.inject({
+      method: "POST",
+      url: "/api/v1/computers/computer_local_mock/instances",
+      payload: {
+        agent_id: architectInstance.agent_id,
+        project_id: "proj_preset",
+        runtime: "agy",
+        workspace_root: "C:\\workspaces\\alternate-architect",
+      },
+    });
+    expect(alternateInstance.statusCode, alternateInstance.body).toBe(201);
+    const alternateTask = await server.app.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      payload: { project_id: "proj_preset", title: "Review API schema", acceptance_criteria: ["Report findings"] },
+    });
+    expect(alternateTask.statusCode, alternateTask.body).toBe(201);
+    const alternateTaskUrl = `/api/v1/tasks/${alternateTask.json().task.id}`;
+    expect((await server.app.inject({ method: "POST", url: `${alternateTaskUrl}/ready` })).statusCode).toBe(200);
+    sent.length = 0;
+    const alternateAssign = await server.app.inject({
+      method: "POST",
+      url: `${alternateTaskUrl}/assign`,
+      payload: { mode: "manual", agent_instance_id: alternateInstance.json().agent_instance.id },
+    });
+    expect(alternateAssign.statusCode, alternateAssign.body).toBe(200);
+    const alternateStart = sent.find((message) => message.type === "run.start");
+    expect(alternateStart?.payload.runtime).toBe("agy");
+    expect(alternateStart?.payload.execution_config).toEqual({ version: 1, workspace_access: "readonly" });
   });
 
   it("fails closed with 409 when explicit execution_config is used against a daemon without runtime-execution-config.v1", async () => {

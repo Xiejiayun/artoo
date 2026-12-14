@@ -357,23 +357,26 @@ describe("buildRegistry", () => {
   });
   it("registers the configured runtime presets in order", () => {
     const registry = buildRegistry(
-      configWith({ runtimes: ["codex", "claude-code", "copilot", "agy"], allowedRoots: ["/ws"] }),
+      configWith({ runtimes: ["codex", "claude-code", "copilot", "agy", "grok"], allowedRoots: ["/ws"] }),
     );
-    expect(registry.runtimes().map((r) => r.runtime)).toEqual(["codex", "claude-code", "copilot", "agy"]);
+    expect(registry.runtimes().map((r) => r.runtime)).toEqual(["codex", "claude-code", "copilot", "agy", "grok"]);
   });
 
-  it("parses optional binary overrides for claude-code, copilot, and agy and rejects invalid paths", () => {
+  it("parses optional CLI binary overrides and rejects invalid paths", () => {
     const cfg = loadConfigFromEnv({
       ...baseEnv,
-      ARTOO_RUNTIMES: "codex,copilot,agy,claude-code",
+      ARTOO_RUNTIMES: "codex,copilot,agy,grok,claude-code",
       ARTOO_CLAUDE_BINARY: process.execPath,
       ARTOO_CLAUDE_PERMISSION_MODE: "acceptEdits",
       ARTOO_COPILOT_BINARY: process.execPath,
       ARTOO_AGY_BINARY: process.execPath,
+      ARTOO_GROK_BINARY: process.execPath,
     });
     expect(cfg.claude).toEqual({ binaryPath: process.execPath, permissionMode: "acceptEdits" });
     expect(cfg.copilot).toEqual({ binaryPath: process.execPath });
     expect(cfg.agy).toEqual({ binaryPath: process.execPath });
+    expect(cfg.grok).toEqual({ binaryPath: process.execPath });
+    expect(() => loadConfigFromEnv({ ...baseEnv, ARTOO_GROK_BINARY: "relative.exe" })).toThrow(/ARTOO_GROK_BINARY/);
     expect(() => loadConfigFromEnv({ ...baseEnv, ARTOO_COPILOT_BINARY: "relative.exe" })).toThrow(
       /ARTOO_COPILOT_BINARY/,
     );

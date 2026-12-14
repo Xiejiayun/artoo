@@ -202,7 +202,7 @@ const windowsOwnedExecutions = new WeakSet<WindowsNativeExecution>();
 const windowsPlanningExecutions = new WeakSet<WindowsNativeExecution>();
 const windowsPlanningConfigs = new WeakMap<AgentInstanceConfig, WindowsPlanningExecution>();
 const windowsPlanningAdmissions = new WeakMap<WindowsPlanningExecutionAdmission, WindowsPlanningExecution>();
-const windowsAdapters = new WeakMap<RuntimeAdapter, Readonly<Record<string, unknown>>>();
+const processAdapters = new WeakMap<RuntimeAdapter, Readonly<Record<string, unknown>>>();
 const readOnlyToolAdapters = new WeakMap<RuntimeAdapter, Readonly<Record<string, unknown>>>();
 /** Local preset support only; public runtime metadata cannot enable the broker. */
 export function supportsWorkspaceReadOnlyTools(adapter: RuntimeAdapter): boolean {
@@ -212,8 +212,8 @@ export function supportsWorkspaceReadOnlyTools(adapter: RuntimeAdapter): boolean
     Object.entries(methods).every(([name, method]) => Object.getOwnPropertyDescriptor(adapter, name)?.value === method)
   );
 }
-function isWindowsVerifiedAdapter(adapter: RuntimeAdapter): boolean {
-  const methods = windowsAdapters.get(adapter);
+export function isProcessAdapter(adapter: RuntimeAdapter): boolean {
+  const methods = processAdapters.get(adapter);
   return (
     !!methods &&
     Object.entries(methods).every(([name, method]) => Object.getOwnPropertyDescriptor(adapter, name)?.value === method)
@@ -243,7 +243,7 @@ export function bindWindowsVerifiedExecution(
   if (
     process.platform !== "win32" ||
     !backend ||
-    !isWindowsVerifiedAdapter(adapter) ||
+    !isProcessAdapter(adapter) ||
     windowsConfigs.has(config) ||
     windowsPlanningConfigs.has(config) ||
     !Object.isFrozen(config) ||
@@ -281,7 +281,7 @@ function assertWindowsExecutionIdentity(state: WindowsVerifiedExecution, config:
   if (
     state.config !== config ||
     state.payload !== config.runStart ||
-    !isWindowsVerifiedAdapter(state.adapter) ||
+    !isProcessAdapter(state.adapter) ||
     config.runId !== payload.run_id ||
     config.taskId !== payload.task_id ||
     config.agentInstanceId !== payload.agent_instance_id ||
@@ -327,7 +327,7 @@ export function bindWindowsPlanningExecution(
   if (
     process.platform !== "win32" ||
     !backend ||
-    !isWindowsVerifiedAdapter(adapter) ||
+    !isProcessAdapter(adapter) ||
     !supportsWorkspaceReadOnlyTools(adapter) ||
     windowsConfigs.has(config) ||
     windowsPlanningConfigs.has(config) ||
@@ -370,7 +370,7 @@ function assertWindowsPlanningIdentity(state: WindowsPlanningExecution, config: 
   if (
     state.config !== config ||
     state.payload !== config.runStart ||
-    !isWindowsVerifiedAdapter(state.adapter) ||
+    !isProcessAdapter(state.adapter) ||
     !supportsWorkspaceReadOnlyTools(state.adapter) ||
     config.runId !== payload.run_id ||
     config.taskId !== payload.task_id ||
@@ -753,6 +753,7 @@ export interface ProcessAdapterOptions {
   runtimeId?: string;
   /** argv template; supports {{workspace_root}} and {{context_pack_path}}. */
   command: string[];
+  resolveCommand?: (program: string) => string[] | undefined;
   /** Explicit operator-configured read-only command for discussion sessions. */
   discussionCommand?: string[];
   /** Local preset for verified product authors; requires a node-owned tool binding. */
@@ -785,7 +786,7 @@ interface RunState {
   queue: AsyncEventQueue<RunEvent>;
   kill: () => Promise<void>;
   workspaceRoot: string;
-  discussion: boolean;
+  readOnly: boolean;
   stopReason?: StopReason;
 }
 
@@ -1092,6 +1093,8 @@ export function createProcessAdapter(
       }
       const discussion = config.runStart.context_pack.payload?.policy.execution_mode === "discussion";
       const readOnlyRequested = !discussion && validatedExecutionConfig?.workspace_access === "readonly";
+      if (readOnlyRequested && (worktree || config.runStart.context_pack.payload?.product_development))
+        throw new Error("Read-only execution cannot prepare a worktree or produce product handoffs");
       const workspaceAccess: "readonly" | "workspace_rw" =
         discussion || readOnlyRequested ? "readonly" : "workspace_rw";
       const productTools =
@@ -1146,7 +1149,7 @@ export function createProcessAdapter(
 
       const legacyContextPath =
         worktree || externalDiscussion ? undefined : workspacePath(config.workspaceRoot, contextPackFilename);
-      artifactPaths(config.workspaceRoot);
+      if (workspaceAccess === "workspace_rw") artifactPaths(config.workspaceRoot);
       startupSignal?.throwIfAborted();
       const ownedContext = worktree
         ? await ownedPreparation(invocation, startupSignal, () =>
@@ -1189,7 +1192,7 @@ export function createProcessAdapter(
         }
       }
       if (!template[0]) throw new Error("process adapter command template is empty");
-      const resolved = resolveCliCommand(template[0]);
+      const resolved = (options.resolveCommand ?? resolveCliCommand)(template[0]);
       if (!resolved)
         throw new Error(`runtime executable is unavailable or has an unsupported shell wrapper: ${template[0]}`);
       let research: ResearchSession | undefined;
@@ -1442,9 +1445,13 @@ export function createProcessAdapter(
       };
 
       const stdout = makeLineEmitter((raw) => {
-        const text = redactLine(raw);
+        let text: string | undefined;
         // Parsed values are redacted before truncation, including secrets crossing a size boundary.
-        const activity = structured.consume(raw);
+        const activity = structured.consume(raw, (visible) => {
+          text = redactLine(visible);
+        });
+        if (text === undefined && !activity) return;
+        text ??= "";
         const output = {
           type: "run.output" as const,
           payload: { stream: "stdout" as const, text, ...(activity ? { activity } : {}) },
@@ -1480,7 +1487,7 @@ export function createProcessAdapter(
       const state: RunState = {
         queue,
         workspaceRoot,
-        discussion,
+        readOnly: workspaceAccess === "readonly",
         kill: async () => {
           if (workspaceCleanupError) throw workspaceCleanupError;
           if (finalized) return;
@@ -1913,12 +1920,13 @@ export function createProcessAdapter(
           let descriptors: ArtifactDescriptor[];
           try {
             const context = config.runStart.context_pack.payload;
-            descriptors = discussion
-              ? []
-              : [
-                  ...collectDescriptors(workspaceRoot),
-                  ...(context ? validateProductStage(workspaceRoot, context, researchOptions) : []),
-                ];
+            descriptors =
+              workspaceAccess === "readonly"
+                ? []
+                : [
+                    ...collectDescriptors(workspaceRoot),
+                    ...(context ? validateProductStage(workspaceRoot, context, researchOptions) : []),
+                  ];
             completedArtifacts.set(runId, descriptors);
           } catch (error) {
             finishWith({
@@ -2163,7 +2171,10 @@ export function createProcessAdapter(
         throw new Error("Explicit allocation requires an owned worktree start");
       const windowsExecution: WindowsNativeExecution | undefined =
         takeWindowsVerifiedExecution(adapter, config) ?? takeWindowsPlanningExecution(adapter, config);
-      if (config.runStart.context_pack.payload?.policy.execution_mode === "discussion") {
+      if (
+        config.runStart.context_pack.payload?.policy.execution_mode === "discussion" ||
+        config.runStart.execution_config?.workspace_access === "readonly"
+      ) {
         if (!options.discussionCommand)
           throw new Error("runtime has no explicitly configured read-only discussion command");
         assertWorkspaceScope(config.workspaceRoot, options.allowedRoots);
@@ -2402,7 +2413,7 @@ export function createProcessAdapter(
       if (execution?.owner === ownedOwner)
         return execution.discussion ? [] : collectDescriptors(execution.workspaceRoot);
       const state = runs.get(handle.runId);
-      return state && !state.discussion ? collectDescriptors(state.workspaceRoot) : [];
+      return state && !state.readOnly ? collectDescriptors(state.workspaceRoot) : [];
     },
   };
   ownedAdapters.set(
@@ -2416,7 +2427,7 @@ export function createProcessAdapter(
       collectArtifacts: adapter.collectArtifacts,
     }),
   );
-  windowsAdapters.set(
+  processAdapters.set(
     adapter,
     Object.freeze({
       runtimeId: adapter.runtimeId,

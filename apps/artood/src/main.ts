@@ -16,6 +16,7 @@ import { isAbsolute, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lstatSync, realpathSync } from "node:fs";
 
+import { isWorkspaceCapableCliId, type WorkspaceCapableCliId } from "@artoo/domain";
 import type { NodeHello } from "@artoo/protocol";
 
 import { createAdapterRegistry, type AdapterRegistry, type RuntimeRegistration } from "./adapter-registry.js";
@@ -31,6 +32,7 @@ import {
   claudeCodeRuntime,
   codexRuntime,
   copilotRuntime,
+  grokRuntime,
   type AgySettings,
   type ClaudeSettings,
   type CodexSettings,
@@ -108,11 +110,12 @@ import type { PreparedWindowsDaemonSupervisorAuthority } from "./windows-supervi
 const PROTOCOL_VERSION = "2026-06-11";
 const ARTOOD_VERSION = "0.1.0";
 
-const RUNTIME_PRESETS: Record<string, (options: RuntimePresetOptions) => RuntimeRegistration> = {
+const RUNTIME_PRESETS: Record<WorkspaceCapableCliId, (options: RuntimePresetOptions) => RuntimeRegistration> = {
   codex: codexRuntime,
   "claude-code": claudeCodeRuntime,
   copilot: copilotRuntime,
   agy: agyRuntime,
+  grok: grokRuntime,
 };
 
 export interface ArtoodConfig {
@@ -128,6 +131,7 @@ export interface ArtoodConfig {
   claude?: ClaudeSettings;
   copilot?: CopilotSettings;
   agy?: AgySettings;
+  grok?: RuntimePresetOptions["grok"];
   /** Local operator choice; never controlled by a task or server payload. */
   reportArtifacts?: "default" | "none";
   /** Exact saved local binding; it remains present when new allocations are disabled. */
@@ -451,6 +455,7 @@ function configFromEnv(
   const claude = claudeSettingsFromEnv(env);
   const copilot = copilotSettingsFromEnv(env);
   const agy = agySettingsFromEnv(env);
+  const grokBinary = optionalBinaryFromEnv(env, "ARTOO_GROK_BINARY");
   return {
     url,
     nodeId,
@@ -461,6 +466,7 @@ function configFromEnv(
     ...(claude ? { claude } : {}),
     ...(copilot ? { copilot } : {}),
     ...(agy ? { agy } : {}),
+    ...(grokBinary ? { grok: { binaryPath: grokBinary } } : {}),
     ...(reportArtifacts ? { reportArtifacts } : {}),
     ...managed,
     ...(env.ARTOO_SCHEDULER_ENABLED === "1" ? { scheduler: true as const } : {}),
@@ -489,11 +495,10 @@ function configFromEnv(
 /** Build the runtime adapter registry from the configured preset names. */
 export function buildRegistry(config: ArtoodConfig): AdapterRegistry {
   const registrations = config.runtimes.map((name) => {
-    const preset = RUNTIME_PRESETS[name];
-    if (preset === undefined) {
+    if (!isWorkspaceCapableCliId(name)) {
       throw new Error(`artood: unknown runtime preset '${name}' (known: ${Object.keys(RUNTIME_PRESETS).join(", ")})`);
     }
-    return preset({
+    return RUNTIME_PRESETS[name]({
       allowedRoots: config.allowedRoots,
       trustedExecution: config.trustedExecution,
       ...(config.windowsProcessBackend ? { windowsProcessBackend: config.windowsProcessBackend } : {}),
@@ -505,6 +510,7 @@ export function buildRegistry(config: ArtoodConfig): AdapterRegistry {
       ...(name === "claude-code" && config.claude ? { claude: config.claude } : {}),
       ...(name === "copilot" && config.copilot ? { copilot: config.copilot } : {}),
       ...(name === "agy" && config.agy ? { agy: config.agy } : {}),
+      ...(name === "grok" && config.grok ? { grok: config.grok } : {}),
     });
   });
   return createAdapterRegistry(registrations);
@@ -577,11 +583,12 @@ export function createNodeFromConfig(
   if (config.ownedResultProfilesFile && (!binding || config.allowNewAllocations !== true))
     throw new Error("Owned-result profiles require a prepared journal with fresh allocations enabled");
   const registry = buildRegistry(config);
-  const binaryOverrides: Partial<Record<"codex" | "claude-code" | "copilot" | "agy", string>> = {
+  const binaryOverrides: Partial<Record<WorkspaceCapableCliId, string>> = {
     ...(config.codex?.binaryPath ? { codex: config.codex.binaryPath } : {}),
     ...(config.claude?.binaryPath ? { "claude-code": config.claude.binaryPath } : {}),
     ...(config.copilot?.binaryPath ? { copilot: config.copilot.binaryPath } : {}),
     ...(config.agy?.binaryPath ? { agy: config.agy.binaryPath } : {}),
+    ...(config.grok?.binaryPath ? { grok: config.grok.binaryPath } : {}),
   };
   const singleTurnRuntime = createSingleTurnRuntimeController({
     ...(Object.keys(binaryOverrides).length > 0 ? { binaryOverrides } : {}),
@@ -608,16 +615,13 @@ export function createNodeFromConfig(
       nativeSkillsForRuntime: createNativeSkillSampler({ workspaceRoots: config.allowedRoots }),
       cliDiscovery: () => singleTurnRuntime.snapshot(),
       statusForRuntime: (runtime) => {
-        const binaryPath =
-          runtime === "codex"
-            ? config.codex?.binaryPath
-            : runtime === "claude-code"
-              ? config.claude?.binaryPath
-              : runtime === "copilot"
-                ? config.copilot?.binaryPath
-                : runtime === "agy"
-                  ? config.agy?.binaryPath
-                  : undefined;
+        const binaryPath = isWorkspaceCapableCliId(runtime) ? binaryOverrides[runtime] : undefined;
+        if (runtime === "grok") {
+          const candidate = singleTurnRuntime.sampler.candidate(runtime);
+          if (!candidate || candidate.installStatus === "missing") return "missing";
+          if (!candidate.resolved || process.platform !== "win32" || process.arch !== "x64") return "disabled";
+          return runtimeAvailable(runtime, binaryPath ?? candidate.resolved.entrypointPath) ? "available" : "missing";
+        }
         return runtimeAvailable(runtime, binaryPath) ? "available" : "missing";
       },
     }),

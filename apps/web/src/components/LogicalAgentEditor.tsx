@@ -124,7 +124,13 @@ function ConfigurationForm({
             <Select
               label="Default CLI runtime"
               value={draft.default_runtime ?? ""}
-              onChange={(event) => patch({ default_runtime: (event.target.value || null) as DiscoverableCliId | null })}
+              onChange={(event) => {
+                setDefaultModelInput("");
+                patch({
+                  default_runtime: (event.target.value || null) as DiscoverableCliId | null,
+                  default_thinking_effort: null,
+                });
+              }}
             >
               <option value="">No default runtime</option>
               {PRIMARY_CLI_RUNTIMES.map((runtimeId) => (

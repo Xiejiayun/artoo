@@ -46,7 +46,7 @@ export function AgentRegistration({
   const api = useApi();
   const query = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [runtime, setRuntime] = useState("");
+  const [runtime, setSelectedRuntime] = useState("");
   const [workspace, setWorkspace] = useState("");
   const [name, setName] = useState("");
   const [capabilities, setCapabilities] = useState("");
@@ -72,6 +72,12 @@ export function AgentRegistration({
     ? isSingleTurnItem(selectedRuntimeEntry)
     : isRestrictedSingleTurnRuntime(runtime, { discoveryEntry: discoveryEntryFor(runtime) });
   const modelGuide = modelGuideForRuntime(runtime);
+  const setRuntime = (next: string): void => {
+    if (next === runtime) return;
+    setSelectedRuntime(next);
+    setModel("");
+    setThinkingEffort("");
+  };
   const compatible = (item: AgentRuntime): boolean =>
     item.status === "available" &&
     (!selectedAgent ||

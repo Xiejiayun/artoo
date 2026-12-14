@@ -10,7 +10,7 @@ The npm manifest and the daemon startup check both require Windows x64. Windows 
 
 ## Connect with one command
 
-In Web, open **Machines → Connect Local Node**, select Windows and copy its connection command. Run it in your local PowerShell terminal as the same user who runs Codex/Claude. The command installs the pinned official npm package, claims the short-lived pairing code, enrolls the computer, saves its credentials and starts Artoo in the background. Deploy the matching server/Web release only after its exact daemon version has been published to the official registry and passed registry installation checks.
+In Web, open **Machines → Connect Local Node**, select Windows and copy its connection command. Run it in your local PowerShell terminal as the same user who runs your agent CLIs. The command installs the pinned official npm package, claims the short-lived pairing code, enrolls the computer, saves its credentials and starts Artoo in the background. Deploy the matching server/Web release only after its exact daemon version has been published to the official registry and passed registry installation checks.
 
 ```powershell
 npx -y {{PACKAGE_NAME}}@{{PACKAGE_VERSION}} connect --server https://your-artoo-site --code XXXX-XXXX
@@ -27,7 +27,9 @@ artood connect --server https://your-artoo-site --code XXXX-XXXX
 
 An owner/admin is enrolled automatically. A member's device is saved while it waits for an administrator to enroll it in Web; run `start` afterward. An interrupted enrollment resumes the same saved identity. Repeating `connect` for the same website reuses that identity and leaves the new code unused.
 
-After startup, Web should show this computer online and its allowed workspace roots. Select an existing agent on the computer to create an instance. Install and sign in to a local Codex or Claude CLI before running model tasks. If no CLI is found, the computer connects with no registered model runtimes; stop/start Artoo after installing one to refresh detection. A computer being online does not establish that its model credentials work.
+After startup, Web should show this computer online and its allowed workspace roots. Install and sign in to the local CLIs you want to use: Codex, Antigravity (`agy`), Grok Build (`grok`), GitHub Copilot or Claude Code. If no CLI is found, the computer connects with no registered model runtimes; stop/start Artoo after installing one to refresh detection. Create an agent instance for a detected runtime, then assign a small task in Web and check the answer in the task room. A computer being online does not establish that its model credentials work.
+
+Grok Build must be on PATH or installed at `%USERPROFILE%\.grok\bin\grok.exe`. Its workspace adapter uses file tools only, without shell or MCP access. The server must disclose xAI (`xai`) in its external AI data-sharing policy and the user must consent to that policy before dispatch.
 
 ## Start, status and stop
 
@@ -106,7 +108,7 @@ The explicit environment interface below remains supported and runs in the foreg
 
 1. Sign in to your Artoo Web platform as the person who will operate this computer. Create a pairing code for `windows` in **Settings → Connect a device**, then claim it using the platform's device pairing API. An owner/admin must **Enroll computer** for the paired device.
 2. Record this computer's `computer_id` and its own node token. The `device_id` is not the computer ID. Never reuse another computer's token.
-3. Install and sign in to the local Codex or Claude CLI. Create a workspace directory outside this npm installation.
+3. Install and sign in to a supported local agent CLI. Create a workspace directory outside this npm installation.
 4. Configure the existing daemon environment, then run `artood start`.
 
 Windows PowerShell example:

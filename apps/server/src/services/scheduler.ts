@@ -41,7 +41,7 @@ import { goalImportedValidations, goalImportedValidationReviews } from "@artoo/d
 import { goalRecoveryValidations, goalRecoveryValidationReviews } from "@artoo/db";
 import { goalCleanValidations, goalCleanValidationReviews } from "@artoo/db";
 import { projectSquadInstanceMembership } from "./project-squad-membership.js";
-import { isWorkspaceTierRuntime } from "./runtime-tier.js";
+import { grokDispatchBlockReason, isWorkspaceTierRuntime } from "./runtime-tier.js";
 import { schedulerTaskAgentReview, taskAgentReviewWorkspaceIsolated } from "./task-agent-review-binding.js";
 
 export interface SchedulerCandidate {
@@ -520,6 +520,13 @@ async function scheduleTaskWithReservation(
     )
     .filter((r) => opts.mode !== "manual" || opts.agentInstanceId == null || r.instanceId === opts.agentInstanceId)
     .filter((r) => {
+      if (r.runtime === "grok") {
+        const blocked = grokDispatchBlockReason(ctx, ctx.getCliDiscovery?.(r.computerId));
+        if (blocked && opts.mode === "manual" && opts.agentInstanceId === r.instanceId) {
+          throw new AppError("runtime_unavailable", blocked, 409, { runtime: r.runtime });
+        }
+        if (blocked || r.runtimeStatus !== "available") return false;
+      }
       const singleTurnOnly =
         isSingleTurnTextRuntime(r.runtime) &&
         !isWorkspaceTierRuntime(ctx, r.computerId, r.runtime, r.runtimeStatus, r.runtimeCaps as string[] | null);
@@ -562,6 +569,7 @@ async function scheduleTaskWithReservation(
         }
         runtimeCaps = (r.runtimeCaps as Capability[] | null) ?? [];
       }
+      if (r.runtime === "grok") return matchCapabilities(required, runtimeCaps);
       const skillCaps = contributedCapabilities(enabledSkillInstalls, r.runtime);
       return matchCapabilities(required, [
         ...(r.agentCaps as Capability[]),

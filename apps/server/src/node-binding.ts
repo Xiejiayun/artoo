@@ -143,7 +143,7 @@ import { inspectRecoveryValidationPublicationDispatch } from "./services/recover
 import { createRecoveryValidationReviewBinding } from "./services/recovery-validation-review-service.js";
 import { createRecoveryValidationBinding } from "./services/recovery-validation-service.js";
 import { cancelRun, failRunDaemonDisconnect, failRunStart, ingestWireRunEvent } from "./services/run-service.js";
-import { isWorkspaceTierRuntime } from "./services/runtime-tier.js";
+import { grokDispatchBlockReason, isWorkspaceTierRuntime } from "./services/runtime-tier.js";
 import { assertOrdinaryRunControl } from "./services/scheduler-run-control.js";
 import { assertSourceLineageDispatch } from "./services/source-lineage-fence.js";
 import { createSourceRecoveryBinding } from "./services/source-recovery-service.js";
@@ -1627,7 +1627,8 @@ export function attachNodeBinding(
               filesystem_write_scope: singleTurnRuntime || readOnlyWorkspace ? [] : [workspaceRoot],
               requires_approval: ["git.push", "external.post"],
             },
-            artifact_rules: singleTurnRuntime ? { paths: [] } : { paths: ["artifacts/**", "*.patch"] },
+            artifact_rules:
+              singleTurnRuntime || readOnlyWorkspace ? { paths: [] } : { paths: ["artifacts/**", "*.patch"] },
           },
         };
     if (previousSourceStart && !isDeepStrictEqual(previousSourceStart, command)) {
@@ -1935,6 +1936,11 @@ export function attachNodeBinding(
             dispatch: "blocked",
             reason: "unsupported_product_stage_verification",
           });
+        }
+        if (run.runtimeId === "grok") {
+          const blocked = grokDispatchBlockReason(ctx, binding.getCliDiscovery?.());
+          if (blocked)
+            throw AppError.conflict(blocked, { run_id: runId, dispatch: "blocked", reason: "grok_unavailable" });
         }
         if (assistantTurn) exposedAssistantRuns.add(run.id);
         assertOwnedProfile();

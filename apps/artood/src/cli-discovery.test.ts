@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,6 +13,7 @@ import {
   probeCliVersionAndIdentity,
 } from "./cli-discovery.js";
 import { createRegistryHeartbeat } from "./heartbeat.js";
+import { createSingleTurnRuntimeController } from "./cli-verification.js";
 import { claudeCodeRuntime, codexRuntime } from "./runtimes.js";
 
 const tempDirs: string[] = [];
@@ -72,6 +73,7 @@ describe("cli-discovery", () => {
       "claude-code",
       "copilot",
       "agy",
+      "grok",
       "gemini",
       "opencode",
       "cursor",
@@ -293,12 +295,76 @@ describe("cli-discovery", () => {
     expect(probeSpy).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 8; i++) {
       const hb = beat();
-      expect(nodeHeartbeatSchema.parse(hb).cli_discovery?.entries).toHaveLength(7);
+      expect(nodeHeartbeatSchema.parse(hb).cli_discovery?.entries).toHaveLength(CONTROLLED_CLI_CATALOG.length);
     }
     expect(probeSpy).toHaveBeenCalledTimes(1);
 
     sampler.refresh();
     expect(probeSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the original v1 wire inventory when Grok is absent and not registered", async () => {
+    const config = { env: { PATH: "" }, platform: "win32" as const, arch: "x64" };
+    const controller = createSingleTurnRuntimeController(config);
+    const verified = await controller.verifyConnection("copilot");
+    for (const inventory of [controller.snapshot(), controller.refresh(), verified.cli_discovery]) {
+      expect(inventory.entries.map((entry) => entry.id)).toEqual([
+        "codex",
+        "claude-code",
+        "copilot",
+        "agy",
+        "gemini",
+        "opencode",
+        "cursor",
+      ]);
+    }
+    const configured = createSingleTurnRuntimeController({ ...config, registeredRuntimes: new Set(["grok"]) });
+    expect(configured.snapshot().entries.find((entry) => entry.id === "grok")).toMatchObject({
+      install_status: "missing",
+      can_dispatch: false,
+    });
+  });
+
+  it("only reports a confirmed and registered Grok Build CLI as dispatchable on Windows x64", () => {
+    const bin = createTempDir("artoo-grok-");
+    const entry = join(bin, "grok.mjs");
+    writeFileSync(join(bin, "grok.cmd"), '@ECHO OFF\r\n"%dp0%\\grok.mjs" %*\r\n');
+    writeFileSync(entry, 'console.log("grok 1.2.3");');
+    const config = {
+      env: { PATH: bin },
+      platform: "win32" as const,
+      arch: "x64",
+      registeredRuntimes: new Set(["grok"]),
+    };
+    const sampler = createCliDiscoverySampler(config);
+    expect(sampler.snapshot().entries.find((item) => item.id === "grok")).toMatchObject({
+      reason_code: "identity_unconfirmed",
+      can_dispatch: false,
+    });
+    writeFileSync(
+      entry,
+      'console.log(process.argv[2] === "--version" ? "grok 1.2.3" : "grok --prompt-file --verbatim --no-auto-update --output-format --permission-mode --tools --rules --deny-all");',
+    );
+    expect(sampler.refresh().entries.find((item) => item.id === "grok")?.can_dispatch).toBe(false);
+    copyFileSync(new URL("../test-fixtures/grok-build.mjs", import.meta.url), entry);
+    expect(sampler.refresh().entries.find((item) => item.id === "grok")).toMatchObject({
+      install_status: "installed",
+      execution_status: "existing_runtime",
+      runtime_tier: "tier2_workspace_rw",
+      version: "0.1.2",
+      can_dispatch: true,
+      can_verify: false,
+    });
+    const disabled = createCliDiscoverySampler({ ...config, registeredRuntimes: new Set() });
+    expect(disabled.snapshot().entries.find((item) => item.id === "grok")).toMatchObject({
+      reason_code: "disabled_by_operator",
+      can_dispatch: false,
+    });
+    const unsupported = createCliDiscoverySampler({ ...config, arch: "arm64" });
+    expect(unsupported.snapshot().entries.find((item) => item.id === "grok")).toMatchObject({
+      reason_code: "platform_unsupported",
+      can_dispatch: false,
+    });
   });
 
   it("distinguishes agy bare version output from non-antigravity executables via acp --help check", () => {

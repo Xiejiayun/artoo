@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createAdapterRegistry } from "./adapter-registry.js";
 import { createNodeClient } from "./node-client.js";
-import { agyRuntime, claudeCodeRuntime, codexRuntime, copilotRuntime } from "./runtimes.js";
+import { agyRuntime, claudeCodeRuntime, codexRuntime, copilotRuntime, grokRuntime } from "./runtimes.js";
 import { renderContextPack } from "./process-adapter-context.js";
 import * as processAdapter from "./process-adapter.js";
 import type { PreparedProductBootstrapGit } from "./product-bootstrap-git.js";
@@ -297,37 +297,139 @@ describe("runtime presets", () => {
     ]);
   });
 
-  it("routes run.start to a preset adapter that runs to completion with an artifact", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "artoo-rt-"));
-    try {
-      const registry = createAdapterRegistry([
-        codexRuntime({ allowedRoots: [workspace], command: mockCommand }),
-        claudeCodeRuntime({ allowedRoots: [workspace], command: mockCommand }),
-      ]);
-      const channel = createInProcessChannel();
-      const client = createNodeClient({ nodeId: "computer_1", transport: channel.node, registry });
-      client.start();
+  it.each(["codex", "claude-code", "agy", "copilot", "grok"])(
+    "routes a workspace run.start to the registered %s preset with an artifact",
+    async (runtime) => {
+      const workspace = mkdtempSync(join(tmpdir(), "artoo-rt-"));
+      try {
+        const registry = createAdapterRegistry([
+          codexRuntime({ allowedRoots: [workspace], command: mockCommand }),
+          claudeCodeRuntime({ allowedRoots: [workspace], command: mockCommand }),
+          agyRuntime({ allowedRoots: [workspace], command: mockCommand }),
+          copilotRuntime({ allowedRoots: [workspace], command: mockCommand }),
+          grokRuntime({ allowedRoots: [workspace], command: mockCommand }),
+        ]);
+        const channel = createInProcessChannel();
+        const client = createNodeClient({ nodeId: "computer_1", transport: channel.node, registry });
+        client.start();
 
-      const received: NodeToServerMessage[] = [];
-      const done = new Promise<void>((resolve) => {
-        channel.serverTransport.subscribe((m) => {
-          received.push(m);
-          if (isRunEvent(m) && m.event.type === "run.lifecycle" && m.event.payload.phase === "completed") {
-            resolve();
-          }
+        const received: NodeToServerMessage[] = [];
+        const done = new Promise<void>((resolve) => {
+          channel.serverTransport.subscribe((m) => {
+            received.push(m);
+            if (isRunEvent(m) && m.event.type === "run.lifecycle" && m.event.payload.phase === "completed") {
+              resolve();
+            }
+          });
         });
+
+        await channel.serverTransport.send(runStartFor(runtime, workspace));
+        await done;
+        await client.stop();
+
+        expect(received.filter(isAck)[0]).toMatchObject({ status: "accepted" });
+        const runEvents = received.filter(isRunEvent);
+        expect(runEvents.some((e) => e.event.type === "artifact.created")).toBe(true);
+        expect(runEvents.at(-1)?.event).toMatchObject({ type: "run.lifecycle", payload: { phase: "completed" } });
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["agy", "copilot", "grok"])(
+    "rejects %s workspace starts without both local and server authorization",
+    async (runtime) => {
+      const workspace = mkdtempSync(join(tmpdir(), "artoo-scope-"));
+      const resolveCommand = vi.fn(() => [process.execPath]);
+      const adapter = processAdapter.createProcessAdapter({
+        runtimeId: runtime,
+        allowedRoots: [workspace],
+        command: mockCommand,
+        discussionCommand: mockCommand,
+        resolveCommand,
       });
+      const registry = createAdapterRegistry([{ runtime, adapter }]);
+      const channel = createInProcessChannel();
+      const client = createNodeClient({
+        nodeId: "computer_1",
+        transport: channel.node,
+        registry,
+        workspace: { allowedRoots: [workspace] },
+      });
+      const received: NodeToServerMessage[] = [];
+      channel.serverTransport.subscribe((message) => received.push(message));
+      client.start();
+      try {
+        for (const [scenario, access, root, scope] of [
+          ["no_write_scope", "workspace_rw", workspace, []],
+          ["outside_root", "readonly", tmpdir(), []],
+          ["conflicting_scope", "readonly", workspace, [workspace]],
+        ] as const) {
+          const command = runStartFor(runtime, root);
+          command.id = `cmd_${scenario}`;
+          command.payload.run_id = `run_${scenario}`;
+          command.idempotency_key = `${command.payload.run_id}:start`;
+          command.payload.execution_config = { version: 1, workspace_access: access };
+          command.payload.policy_snapshot.filesystem_write_scope = [...scope];
+          await channel.serverTransport.send(command);
+          await vi.waitFor(() =>
+            expect(received.filter(isAck)).toContainEqual(
+              expect.objectContaining({
+                command_id: command.id,
+                status: "rejected",
+                error_code: "process_start_failed",
+              }),
+            ),
+          );
+        }
+        expect(resolveCommand).not.toHaveBeenCalled();
+        expect(readdirSync(workspace)).toEqual([]);
+      } finally {
+        await client.stop();
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 
-      await channel.serverTransport.send(runStartFor("claude-code", workspace));
-      await done;
-      await client.stop();
-
-      expect(received.filter(isAck)[0]).toMatchObject({ status: "accepted" });
-      const runEvents = received.filter(isRunEvent);
-      expect(runEvents.some((e) => e.event.type === "artifact.created")).toBe(true);
-      expect(runEvents.at(-1)?.event).toMatchObject({ type: "run.lifecycle", payload: { phase: "completed" } });
+  it("limits Grok Build to local file tools, with no edits in the read-only preset", () => {
+    const create = vi.spyOn(processAdapter, "createProcessAdapter");
+    try {
+      const binaryPath = "C:\\Local Tools\\grok.exe";
+      const grok = grokRuntime({ allowedRoots: ["/ws"], grok: { binaryPath } });
+      expect(grok.capabilities).toEqual(["code.read", "code.modify", "code.review"]);
+      const options = create.mock.calls[0]![0];
+      expect(options.outputFormat).toBe("grok-json");
+      for (const argv of [options.command, options.discussionCommand!]) {
+        expect(argv.slice(0, 4)).toEqual([binaryPath, "--prompt-file", "{{context_pack_path}}", "--verbatim"]);
+        expect(argv).toEqual(
+          expect.arrayContaining(["--no-auto-update", "--rules", "--output-format", "streaming-json"]),
+        );
+        expect(argv.slice(-4)).toEqual(["--deny", "MCPTool(*)", "--deny", "Bash"]);
+        expect(argv).not.toContain("--yolo");
+      }
+      expect(options.command.slice(-8, -4)).toEqual([
+        "--tools",
+        "read_file,grep,list_dir,search_replace,write",
+        "--permission-mode",
+        "acceptEdits",
+      ]);
+      expect(options.discussionCommand!.slice(-8, -4)).toEqual([
+        "--tools",
+        "read_file,grep,list_dir",
+        "--permission-mode",
+        "dontAsk",
+      ]);
+      const execution = { workspaceAccess: "readonly", mode: "run" } as const;
+      expect(options.buildExecutionArgs!(execution)).toEqual([]);
+      expect(
+        options.buildExecutionArgs!({
+          ...execution,
+          executionConfig: { version: 1, model: "grok-fixture", thinking_effort: "high" },
+        }),
+      ).toEqual(["--model", "grok-fixture", "--reasoning-effort", "high"]);
     } finally {
-      rmSync(workspace, { recursive: true, force: true });
+      create.mockRestore();
     }
   });
 

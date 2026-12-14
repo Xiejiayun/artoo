@@ -175,9 +175,9 @@ export function ConnectNodeDialog({
               ))}
             </Select>
             <p className="connect-node__hint">
-              Requires Windows x64, Node.js 24+, and npm 11+. Installs the official npm package, discovers installed
-              local Agent CLIs (Codex, Antigravity, GitHub Copilot, and compatible Claude Code), and starts ARTOO in the
-              background.
+              Requires Windows x64, Node.js 24+, and npm 11+. Installs the official npm package and starts Artoo in the
+              background. Sign in to Codex, Antigravity (agy), Grok Build (grok), GitHub Copilot or Claude Code locally.
+              Available CLIs depend on the installed daemon version.
             </p>
             <p className="connect-node__access">
               This connects the machine to your account. Tasks can use its selected workspace; the default is{" "}

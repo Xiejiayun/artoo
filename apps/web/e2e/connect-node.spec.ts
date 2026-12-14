@@ -10,6 +10,9 @@ test("computer connection uses the official npm package on Windows x64", async (
       .click();
     const dialog = page.getByRole("dialog", { name: "Connect Local Node", exact: true });
     await expect(dialog.getByText(/Requires Windows x64, Node.js 24\+/)).toContainText("official npm package");
+    await expect(dialog.getByText(/Requires Windows x64, Node.js 24\+/)).toContainText(
+      "Codex, Antigravity (agy), Grok Build (grok)",
+    );
     await dialog.getByLabel("Target operating system").selectOption(platform);
     const response = page.waitForResponse(
       (item) => item.url().endsWith("/api/v1/devices/pairings") && item.request().method() === "POST",
