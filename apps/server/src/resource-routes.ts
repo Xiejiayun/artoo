@@ -21,6 +21,7 @@ import {
   WorktreeBaseConfigurationSchema,
   extractInstanceExecutionConfig,
   isSingleTurnTextRuntime,
+  isWorkspaceCapableCliId,
   normalizeRuntimeExecutionConfig,
   type Capability,
   type RuntimeExecutionConfigV1,
@@ -637,6 +638,7 @@ export function registerResourceRoutes(
               role: entry.role ?? kind,
               description: entry.description ?? "",
               instructions: entry.instructions ?? "",
+              ...(executionConfig && isWorkspaceCapableCliId(runtime) ? { default_runtime: runtime } : {}),
               ...(executionConfig?.model !== undefined ? { default_model: executionConfig.model } : {}),
               ...(executionConfig?.thinking_effort !== undefined
                 ? { default_thinking_effort: executionConfig.thinking_effort }

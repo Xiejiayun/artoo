@@ -2,11 +2,24 @@
 
 `0.1.0-rc.9` 提供安装、配对、登记和后台启动的一条命令，并保留受保护的本地团队配置入口。标准安装来源是官方 npm 包 [`@jiayunxie/artood`](https://www.npmjs.com/package/@jiayunxie/artood)。当前分支仅为 Windows x64 构建和验证客户端；不支持 Windows arm64。上线连接入口前，须确认页面指定的精确版本已发布到官方 registry 并通过安装验证；本文本身不表示发布或生产验收已经完成。
 
+## 从任务到回答（当前源码）
+
+只运行这个闭环时，启动 Server 前设置 `ARTOO_MVP_MODE=1`，启动或构建 Web 前设置 `VITE_MVP_MODE=true`。前者停用非 MVP 后台轮询，后者隐藏非 MVP 页面。两个开关相互独立，不改变节点权限。
+
+1. **Web Portal**：配对电脑，在项目中选择电脑、工作目录和运行时，创建 Agent 实例。可指定模型、思考强度和只读或读写权限；不指定模型时使用相应 CLI 的默认值。
+2. **Server**：检查用户权限、数据分享同意、节点状态和任务要求，再通过已配对的连接派发任务。管理员启用 Grok 前，须在 `ARTOO_AI_DATA_SHARING_POLICY` 的 `external` 提供商列表中加入 `xai`（见根目录 `.env.example`），保留其他已用提供商。策略更新后，用户需在 Web 重新确认。
+3. **Windows x64 Daemon**：使用运行 daemon 的 Windows 账号安装并登录所需 CLI。源码包含 Codex CLI（`codex`）、Antigravity CLI（`agy`）、xAI Grok Build（`grok`）、GitHub Copilot CLI（`copilot`）和 Claude Code（`claude`）的适配器。安装或更新 CLI 后，正常 `stop`、`start` 重新探测。未适配的命令不会因为在 PATH 中就能被远程执行。
+4. **回到 Web**：创建一项小任务，标记为 Ready，手动指派给目标实例。例如让只读实例概述工作区的 README。查看运行状态、活动、房间里的最终回答，以及 CLI 实际上报的用量。电脑在线或检测到可执行文件不等于模型登录成功。
+
+Grok Build 通过 PATH 或 `%USERPROFILE%\.grok\bin\grok.exe` 发现，需要支持非交互式文件提示和流式 JSON。只读模式只开放文件读取、搜索和目录列表；读写模式额外开放编辑和写入。不开放 Shell 或 MCP，不要指派需要执行测试命令的任务。直接从源码以环境变量启动时，可设置 `ARTOO_RUNTIMES=codex,agy,grok`，用 `ARTOO_GROK_BINARY` 指定本机绝对路径；一键接入使用自动探测。
+
+升级时先更新 Server 和 Web，再更新 daemon。下文的 `0.1.0-rc.9` 是原有配对命令示例，不表示该已固定版本包含本节新增的 Grok 适配器。
+
 ## 从 Web 连接电脑
 
 1. 用实际操作这台电脑的账号登录 Artoo，打开 **Machines → Connect Local Node**。
 2. 选择 Windows，复制页面上的完整命令，在本机终端运行。命令内只有短期单次配对码，不需要手工复制 node token、computer ID 或配置数据库。
-3. 等待 Web 显示电脑在线，选择该电脑已有的 Agent 创建实例。运行模型任务前，在同一个本地账号下安装并登录 Codex 或 Claude CLI。
+3. 等待 Web 显示电脑在线，选择该电脑已启用的运行时创建 Agent 实例。运行模型任务前，在同一个本地账号下安装并登录对应 CLI。
 
 在 Windows PowerShell 中运行以下命令，先安装 Node.js 24+ 和 npm 11+：
 

@@ -1,4 +1,5 @@
 import type { RuntimeRegistration } from "./adapter-registry.js";
+import { inspectCliEntrypoint, probeCliVersionAndIdentity } from "./cli-discovery.js";
 import { createProcessAdapter, type ArtifactSpec, type ExecutionArgsContext } from "./process-adapter.js";
 import type { ProcessOutputFormat } from "./structured-output.js";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,7 @@ export interface RuntimePresetOptions {
   claude?: ClaudeSettings;
   copilot?: CopilotSettings;
   agy?: AgySettings;
+  grok?: { binaryPath?: string };
   research?: ResearchOptions;
   initializeRepository?: boolean;
   productBootstrapGit?: PreparedProductBootstrapGit;
@@ -669,6 +671,69 @@ export function agyRuntime(options: RuntimePresetOptions): RuntimeRegistration {
           }),
       artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
       research: options.research,
+      initializeRepository: options.initializeRepository,
+      productBootstrapGit: options.productBootstrapGit,
+      windowsProcessBackend: options.windowsProcessBackend,
+    }),
+  };
+}
+
+export function grokRuntime(options: RuntimePresetOptions): RuntimeRegistration {
+  const grok = options.grok?.binaryPath ?? "grok";
+  const contextPrompt = "Follow the supplied Artoo context pack. ";
+  const command = (readOnly: boolean) => [
+    grok,
+    "--prompt-file",
+    "{{context_pack_path}}",
+    "--verbatim",
+    "--rules",
+    readOnly
+      ? contextPrompt +
+        "Only read files and answer the task or current conversation request. Do not edit files, create artifacts or access the network."
+      : taskPrompt({ ...options, research: undefined }, contextPrompt),
+    "--no-auto-update",
+    "--output-format",
+    "streaming-json",
+    "--tools",
+    readOnly ? "read_file,grep,list_dir" : "read_file,grep,list_dir,search_replace,write",
+    "--permission-mode",
+    readOnly ? "dontAsk" : "acceptEdits",
+    "--deny",
+    "MCPTool(*)",
+    "--deny",
+    "Bash",
+  ];
+  return {
+    runtime: "grok",
+    capabilities: options.capabilities ?? [
+      "code.read",
+      "code.modify",
+      ...(!options.command || options.discussionCommand ? ["code.review"] : []),
+    ],
+    adapter: createProcessAdapter({
+      runtimeId: "grok",
+      command: options.command ?? command(false),
+      discussionCommand: options.discussionCommand ?? (options.command ? undefined : command(true)),
+      allowedRoots: options.allowedRoots,
+      outputFormat: options.outputFormat ?? (options.command ? "plain" : "grok-json"),
+      ...(options.command
+        ? {}
+        : {
+            resolveCommand: () => {
+              if (process.platform !== "win32" || process.arch !== "x64")
+                throw new Error("Grok Build requires Windows x64");
+              const entry = inspectCliEntrypoint("grok", process.env, { binaryOverride: options.grok?.binaryPath });
+              if (entry.status !== "resolved" || !probeCliVersionAndIdentity("grok", entry).confirmed) {
+                throw new Error("Grok Build CLI not found or incompatible; refresh CLI discovery on this computer");
+              }
+              return [entry.executable, ...entry.prefixArgs];
+            },
+            buildExecutionArgs: ({ executionConfig }: ExecutionArgsContext) => [
+              ...(executionConfig?.model ? ["--model", executionConfig.model] : []),
+              ...(executionConfig?.thinking_effort ? ["--reasoning-effort", executionConfig.thinking_effort] : []),
+            ],
+          }),
+      artifacts: options.artifacts ?? DEFAULT_ARTIFACTS,
       initializeRepository: options.initializeRepository,
       productBootstrapGit: options.productBootstrapGit,
       windowsProcessBackend: options.windowsProcessBackend,

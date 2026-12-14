@@ -13,6 +13,7 @@ import {
   type DiscoverableCliId,
   type SingleTurnTextRuntimeId,
   isSingleTurnTextRuntime,
+  isWorkspaceCapableCliId,
   runtimeTierForCliId,
 } from "@artoo/domain";
 
@@ -28,6 +29,7 @@ export const CONTROLLED_CLI_CATALOG: readonly ControlledCliSpec[] = Object.freez
   Object.freeze({ id: "claude-code", displayName: "Claude Code", command: "claude", kind: "existing" }),
   Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "existing" }),
   Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "existing" }),
+  Object.freeze({ id: "grok", displayName: "Grok Build CLI", command: "grok", kind: "existing" }),
   Object.freeze({ id: "gemini", displayName: "Gemini CLI", command: "gemini", kind: "unsupported" }),
   Object.freeze({ id: "opencode", displayName: "OpenCode", command: "opencode", kind: "unsupported" }),
   Object.freeze({ id: "cursor", displayName: "Cursor CLI", command: "cursor", kind: "unsupported" }),
@@ -195,11 +197,12 @@ function runBoundedCliProbe(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  maxBuffer = 16 * 1024,
 ): string | null {
   const result = spawnSync(executable, args, {
     encoding: "utf8",
     timeout: timeoutMs,
-    maxBuffer: 16 * 1024,
+    maxBuffer,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
     cwd: tmpdir(),
@@ -221,6 +224,33 @@ export function probeCliVersionAndIdentity(
   const cleanVersion = (match: RegExpExecArray | null): string | null =>
     match && match[1] && match[1].length <= 64 ? match[1] : null;
   switch (id) {
+    case "grok": {
+      const version = cleanVersion(
+        /^(?:grok(?:[- ](?:build|cli))?\s+)?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)\b/im.exec(versionOutput),
+      );
+      if (!version) return { confirmed: false, version: null };
+      const help = runBoundedCliProbe(
+        resolved.executable,
+        [...resolved.prefixArgs, "--help"],
+        env,
+        timeoutMs,
+        64 * 1024,
+      );
+      const required = [
+        "--prompt-file",
+        "--verbatim",
+        "--no-auto-update",
+        "--output-format",
+        "--permission-mode",
+        "--tools",
+        "--rules",
+        "--deny",
+      ];
+      const flags = new Set(help?.match(/--[a-z][a-z0-9-]*/g));
+      if (!help || !/\bgrok\b/i.test(help) || !required.every((flag) => flags.has(flag)))
+        return { confirmed: false, version: null };
+      return { confirmed: true, version };
+    }
     case "copilot": {
       const version = cleanVersion(/GitHub Copilot CLI\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z._-]+)?)/i.exec(versionOutput));
       return version ? { confirmed: true, version } : { confirmed: false, version: null };
@@ -301,6 +331,10 @@ function mapFailureOutcome(status: CliConnectionVerificationOutcomeV1["status"])
 const QUALIFIED_SINGLE_TURN_PLATFORMS = new Set(["win32-x64"]);
 
 function knownWindowsCliCandidates(command: string, env: NodeJS.ProcessEnv): string[] {
+  if (command === "grok") {
+    const home = Object.entries(env).find(([key]) => key.toLowerCase() === "userprofile")?.[1];
+    return home && isAbsolute(home) ? [join(home, ".grok", "bin", "grok.exe")] : [];
+  }
   const localAppData = Object.entries(env).find(([key]) => key.toLowerCase() === "localappdata")?.[1];
   if (!localAppData || !isAbsolute(localAppData)) return [];
   switch (command) {
@@ -349,11 +383,23 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       can_dispatch: false,
     };
   }
-  const isRegistered = options.registeredRuntimes?.has(spec.id) ?? false;
-  if (
-    isRegistered &&
-    (spec.id === "codex" || spec.id === "claude-code" || spec.id === "copilot" || spec.id === "agy")
-  ) {
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  if (spec.id === "grok" && (platform !== "win32" || arch !== "x64")) {
+    return {
+      id: spec.id,
+      display_name: spec.displayName,
+      runtime_tier,
+      install_status: "installed",
+      execution_status: "unavailable",
+      version: candidate.version,
+      reason_code: "platform_unsupported",
+      reason: "Grok Build requires Windows x64",
+      can_verify: false,
+      can_dispatch: false,
+    };
+  }
+  if (options.registeredRuntimes?.has(spec.id) && isWorkspaceCapableCliId(spec.id)) {
     return {
       id: spec.id,
       display_name: spec.displayName,
@@ -367,7 +413,7 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       can_dispatch: true,
     };
   }
-  if (spec.id === "codex" || spec.id === "claude-code") {
+  if (isWorkspaceCapableCliId(spec.id) && !isSingleTurnTextRuntime(spec.id)) {
     return {
       id: spec.id,
       display_name: spec.displayName,
@@ -395,8 +441,6 @@ function projectEntry(candidate: ProbedCliCandidate, options: CliDiscoverySample
       can_dispatch: false,
     };
   }
-  const platform = options.platform ?? process.platform;
-  const arch = options.arch ?? process.arch;
   if (!QUALIFIED_SINGLE_TURN_PLATFORMS.has(`${platform}-${arch}`)) {
     return {
       id: spec.id,

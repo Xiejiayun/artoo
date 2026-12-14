@@ -1,8 +1,16 @@
 # artoo
 
-Artoo is an open-source control plane for human and AI-agent teams. It connects
-tasks, rooms, agent runs, artifacts, approvals, computers, and runtime adapters
-into one auditable workflow.
+Artoo connects a Web portal to AI agents on a Windows PC. Manage computers,
+agents and tasks in Web. The Server authorizes and dispatches each run to the
+paired Windows x64 daemon, which starts a local CLI and sends progress, answers
+and any reported usage back to Web through the Server.
+
+The source tree includes workspace adapters for Codex CLI, Antigravity CLI
+(`agy`), xAI Grok Build (`grok`), GitHub Copilot CLI and Claude Code. The
+installed daemon version determines which adapters are available. Sign in to
+each CLI locally; the portal does not need the CLI's credentials. See the
+[Windows setup guide](docs/npm-daemon-setup.zh-CN.md) for pairing and provider
+configuration.
 
 ## Status
 

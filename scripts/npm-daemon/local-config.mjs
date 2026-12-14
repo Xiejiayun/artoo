@@ -230,14 +230,17 @@ export function validateConnection(connection) {
     !connection.roots.length ||
     connection.roots.some((root) => typeof root !== "string" || !isAbsolute(root) || /[,;\u0000-\u001f]/u.test(root)) ||
     !Array.isArray(connection.runtimes) ||
-    connection.runtimes.some((runtime) => !["codex", "claude-code", "copilot", "agy"].includes(runtime)) ||
+    connection.runtimes.some(
+      (runtime) => !CONTROLLED_CLI_CATALOG.some((item) => item.id === runtime && item.kind === "existing"),
+    ) ||
     (connection.codexBinary !== null &&
       (typeof connection.codexBinary !== "string" ||
         !isAbsolute(connection.codexBinary) ||
         /[\u0000-\u001f\u007f]/u.test(connection.codexBinary))) ||
     !optionalBinary(connection.claudeBinary) ||
     !optionalBinary(connection.copilotBinary) ||
-    !optionalBinary(connection.agyBinary)
+    !optionalBinary(connection.agyBinary) ||
+    !optionalBinary(connection.grokBinary)
   )
     throw Error("Saved Artoo connection is invalid. No connection was attempted.");
   return connection;
@@ -264,6 +267,7 @@ export const CONTROLLED_CLI_CATALOG = Object.freeze([
   Object.freeze({ id: "claude-code", displayName: "Claude Code", command: "claude", kind: "existing" }),
   Object.freeze({ id: "copilot", displayName: "GitHub Copilot CLI", command: "copilot", kind: "existing" }),
   Object.freeze({ id: "agy", displayName: "Antigravity CLI", command: "agy", kind: "existing" }),
+  Object.freeze({ id: "grok", displayName: "Grok Build CLI", command: "grok", kind: "existing" }),
   Object.freeze({ id: "gemini", displayName: "Gemini CLI", command: "gemini", kind: "unsupported" }),
   Object.freeze({ id: "opencode", displayName: "OpenCode", command: "opencode", kind: "unsupported" }),
   Object.freeze({ id: "cursor", displayName: "Cursor CLI", command: "cursor", kind: "unsupported" }),
@@ -374,11 +378,11 @@ export function inspectCliEntrypoint(command, env = process.env, { binaryOverrid
   return { status: "missing" };
 }
 
-function runBoundedCliProbe(executable, args, env, timeoutMs) {
+function runBoundedCliProbe(executable, args, env, timeoutMs, maxBuffer = 16 * 1024) {
   const result = spawnSync(executable, args, {
     encoding: "utf8",
     timeout: timeoutMs,
-    maxBuffer: 16 * 1024,
+    maxBuffer,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
     cwd: tmpdir(),
@@ -394,6 +398,33 @@ export function probeCliVersionAndIdentity(id, resolved, env = process.env, { ti
   if (!versionOutput) return { confirmed: false, version: null };
   const cleanVersion = (match) => (match && match[1] && match[1].length <= 64 ? match[1] : null);
   switch (id) {
+    case "grok": {
+      const version = cleanVersion(
+        /^(?:grok(?:[- ](?:build|cli))?\s+)?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)\b/im.exec(versionOutput),
+      );
+      if (!version) return { confirmed: false, version: null };
+      const help = runBoundedCliProbe(
+        resolved.executable,
+        [...resolved.prefixArgs, "--help"],
+        env,
+        timeoutMs,
+        64 * 1024,
+      );
+      const required = [
+        "--prompt-file",
+        "--verbatim",
+        "--no-auto-update",
+        "--output-format",
+        "--permission-mode",
+        "--tools",
+        "--rules",
+        "--deny",
+      ];
+      const flags = new Set(help?.match(/--[a-z][a-z0-9-]*/g));
+      if (!help || !/\bgrok\b/i.test(help) || !required.every((flag) => flags.has(flag)))
+        return { confirmed: false, version: null };
+      return { confirmed: true, version };
+    }
     case "copilot": {
       const version = cleanVersion(/GitHub Copilot CLI\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z._-]+)?)/i.exec(versionOutput));
       return version ? { confirmed: true, version } : { confirmed: false, version: null };
@@ -509,6 +540,10 @@ export function discoverCliCatalog(env = process.env, options = {}) {
 }
 
 function knownWindowsCliCandidates(command, env) {
+  if (command === "grok") {
+    const home = Object.entries(env).find(([key]) => key.toLowerCase() === "userprofile")?.[1];
+    return home && isAbsolute(home) ? [join(home, ".grok", "bin", "grok.exe")] : [];
+  }
   const localAppData = Object.entries(env).find(([key]) => key.toLowerCase() === "localappdata")?.[1];
   if (!localAppData || !isAbsolute(localAppData)) return [];
   switch (command) {
@@ -558,16 +593,21 @@ export function discoverRuntimes(env = process.env) {
     claudeBinary = find("claude"),
     copilotBinary = find("copilot"),
     agyBinary = find("agy");
+  const grokBinary = process.platform === "win32" && process.arch === "x64" ? find("grok") : null;
+  const grok = grokBinary && inspectCliEntrypoint("grok", env, { binaryOverride: grokBinary });
+  const grokReady = grok?.status === "resolved" && probeCliVersionAndIdentity("grok", grok, env).confirmed;
   return {
     codexBinary,
     ...(claudeBinary ? { claudeBinary } : {}),
     ...(copilotBinary ? { copilotBinary } : {}),
     ...(agyBinary ? { agyBinary } : {}),
+    ...(grokReady ? { grokBinary } : {}),
     runtimes: [
       ...(codexBinary ? ["codex"] : []),
       ...(claudeBinary ? ["claude-code"] : []),
       ...(copilotBinary ? ["copilot"] : []),
       ...(agyBinary ? ["agy"] : []),
+      ...(grokReady ? ["grok"] : []),
     ],
   };
 }
@@ -587,5 +627,6 @@ export function connectionEnvironment(connection, base = process.env) {
     ...(connection.claudeBinary ? { ARTOO_CLAUDE_BINARY: connection.claudeBinary } : {}),
     ...(connection.copilotBinary ? { ARTOO_COPILOT_BINARY: connection.copilotBinary } : {}),
     ...(connection.agyBinary ? { ARTOO_AGY_BINARY: connection.agyBinary } : {}),
+    ...(connection.grokBinary ? { ARTOO_GROK_BINARY: connection.grokBinary } : {}),
   };
 }

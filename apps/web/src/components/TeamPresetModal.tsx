@@ -143,7 +143,13 @@ export function TeamPresetModal({
     : [];
 
   const updateSlot = (slotId: string, patch: Partial<EditableTeamSlot>): void => {
-    setSlots((current) => current.map((slot) => (slot.slot_id === slotId ? { ...slot, ...patch } : slot)));
+    setSlots((current) =>
+      current.map((slot) => {
+        if (slot.slot_id !== slotId) return slot;
+        const changedRuntime = patch.runtime !== undefined && patch.runtime !== slot.runtime;
+        return { ...slot, ...(changedRuntime ? { model: "", thinking_effort: "" as const } : {}), ...patch };
+      }),
+    );
     setValidationError(null);
   };
 

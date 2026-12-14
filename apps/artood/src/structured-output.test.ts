@@ -2,6 +2,81 @@ import { describe, expect, it } from "vitest";
 import { createStructuredOutput } from "./structured-output.js";
 
 describe("provider final answer and measured usage", () => {
+  it("projects Grok Build activity and final text without thoughts, signatures, or tool contents", () => {
+    const parser = createStructuredOutput("grok-json");
+    const visible: string[] = [];
+    const activity = [
+      { type: "run.answer", payload: { text: "not trusted" } },
+      { type: "text", data: "Checking." },
+      { type: "thought", data: "not for display", signature: "private" },
+      { type: "tool_call", toolCallId: "call-1", kind: "read", title: "private request" },
+      { type: "tool_call_update", toolCallId: "call-1", status: "completed", content: ["private result"] },
+      { type: "text", data: "All " },
+      { type: "text", data: "done." },
+      {
+        type: "end",
+        stopReason: "end_turn",
+        sessionId: "grok-session",
+        total_cost_usd: 0.02,
+        usage: { input_tokens: 150, output_tokens: 30, cache_read_input_tokens: 20 },
+      },
+    ].flatMap((event) => parser.consume(JSON.stringify(event), (text) => visible.push(text))?.operations ?? []);
+    expect(visible).toEqual(["Checking.", "All ", "done."]);
+    expect(activity).toEqual([
+      { call_id: "call-1", name: "read", phase: "started" },
+      { call_id: "call-1", name: "read", phase: "completed" },
+    ]);
+    expect(parser.failureReason()).toBeUndefined();
+    expect(parser.finish(true)).toEqual([
+      {
+        type: "run.usage",
+        payload: {
+          input_tokens: 150,
+          output_tokens: 30,
+          cached_input_tokens: 20,
+          cost_usd: 0.02,
+          currency: "USD",
+          provider_session_id: "grok-session",
+        },
+      },
+      { type: "run.answer", payload: { text: "All done." } },
+    ]);
+  });
+
+  it("rejects incomplete or failed Grok turns and never guesses answers or partial measurements", () => {
+    const end = { type: "end", stopReason: "end_turn" };
+    for (const tail of [
+      [],
+      [{ type: "error", message: "failed" }],
+      [{ type: "max_turns_reached" }, end],
+      [{ ...end, stopReason: "refusal" }],
+      [{ type: "tool_call" }, end],
+      [end, end],
+      [{ type: "text", data: "x".repeat(200_001) }, end],
+      ["truncated {", end],
+    ]) {
+      const parser = createStructuredOutput("grok-json");
+      parser.consume(JSON.stringify({ type: "text", data: "Working" }));
+      for (const event of tail) parser.consume(typeof event === "string" ? event : JSON.stringify(event));
+      expect(parser.failureReason()).toBeTruthy();
+      expect(parser.finish(true)).toEqual([]);
+    }
+    for (const incomplete of [true, false]) {
+      const parser = createStructuredOutput("grok-json");
+      parser.consume(JSON.stringify({ type: "text", data: "Not published on a failed exit" }));
+      parser.consume(
+        JSON.stringify({
+          ...end,
+          usage: { input_tokens: 21 },
+          total_cost_usd: 3,
+          cost_is_partial: true,
+          usage_is_incomplete: incomplete,
+        }),
+      );
+      expect(parser.finish(false)).toEqual(incomplete ? [] : [{ type: "run.usage", payload: { input_tokens: 21 } }]);
+    }
+  });
+
   it("takes the final Codex agent message and usage, excluding tool output and commentary", () => {
     const parser = createStructuredOutput("codex-json");
     for (const event of [

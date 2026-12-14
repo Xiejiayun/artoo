@@ -185,7 +185,7 @@ export async function runCli({
         "                            Create protected local temp and Codex home directories\n\n" +
         "  artood configure --file /absolute/team.json\n" +
         "    Save explicit local research/verifier settings for managed starts; see the package README.\n\n" +
-        "Codex, Antigravity (agy), GitHub Copilot, and Claude Code authentication stays local. Install and sign in to a model CLI before running tasks.\n" +
+        "Codex, Antigravity (agy), Grok Build, GitHub Copilot, and Claude Code authentication stays local. Install and sign in to a model CLI before running tasks.\n" +
         "Existing ARTOO_NODE_URL, ARTOO_NODE_ID and ARTOO_ALLOWED_ROOTS configuration remains supported.\n" +
         "Never pass a long-lived node token in command arguments.\n\n" +
         "--windows-supervised is Windows x64 only, uses the packaged native host and requires protected local\n" +

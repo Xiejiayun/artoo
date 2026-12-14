@@ -60,8 +60,7 @@ import {
 import { adapterRunEventBodySchema, assertWorkspaceScope, runStartCommandSchema } from "@artoo/protocol";
 import {
   isSingleTurnTextRuntime,
-  type SingleTurnTextRuntimeId,
-  SingleTurnTextRuntimeIdSchema,
+  isWorkspaceCapableCliId,
   RunStartPayloadSchema,
   RunWorkspaceRetainedPayloadSchema,
   type OwnedResultRunAdmissionV1,
@@ -98,6 +97,7 @@ import {
   getOwnedStopReceipt,
   getOwnedRunStatusReceipt,
   isOwnedRunAdapter,
+  isProcessAdapter,
   bindWindowsVerifiedExecution,
   assertWindowsVerifiedExecutionClosed,
   supportsWorkspaceReadOnlyTools,
@@ -374,6 +374,12 @@ export function createNodeClient(options: NodeClientOptions): NodeClient {
   // scheduling or fallback here. Single-adapter mode handles every runtime.
   const resolveAdapter = (runtime: string): RuntimeAdapter | undefined =>
     options.registry ? options.registry.resolve(runtime) : options.adapter;
+  const isWorkspaceAdapter = (runtime: string, adapter: RuntimeAdapter | undefined): boolean =>
+    !!options.registry &&
+    isWorkspaceCapableCliId(runtime) &&
+    !!adapter &&
+    isProcessAdapter(adapter) &&
+    adapter.runtimeId === runtime;
   const workspaceConfig: WorkspaceConfig = options.workspace ?? {};
   if (options.ownedResultProfiles) {
     readOwnedResultProfileDescriptors(options.ownedResultProfiles, nodeId);
@@ -1767,12 +1773,21 @@ export function createNodeClient(options: NodeClientOptions): NodeClient {
       )
         throw new Error("Imported research requires its dedicated local operation controller");
       if (sourceRuntime) assertProductSourceWorkspaceBoundary(sourceRuntime, command.payload.workspace.root);
-      if (isSingleTurnTextRuntime(command.payload.runtime)) {
-        const parsedRuntime = SingleTurnTextRuntimeIdSchema.safeParse(command.payload.runtime);
-        if (
-          !parsedRuntime.success ||
-          !options.singleTurnRuntime?.isVerifiedReady(parsedRuntime.data as SingleTurnTextRuntimeId)
-        ) {
+      const configuredAdapter = resolveAdapter(command.payload.runtime);
+      if (
+        command.payload.execution_config?.workspace_access === "readonly" &&
+        (command.payload.policy_snapshot.filesystem_write_scope.length > 0 ||
+          command.payload.workspace.branch != null ||
+          command.payload.verification ||
+          command.payload.workspace_allocation)
+      ) {
+        throw new Error("Read-only execution requires an ordinary workspace without write scope or verification");
+      }
+      if (
+        isSingleTurnTextRuntime(command.payload.runtime) &&
+        !isWorkspaceAdapter(command.payload.runtime, configuredAdapter)
+      ) {
+        if (!options.singleTurnRuntime?.isVerifiedReady(command.payload.runtime)) {
           throw new Error("Single-turn CLI runtime is not verified and ready on this node");
         }
         assertValidSingleTurnRunStart(command.payload);
@@ -1780,7 +1795,6 @@ export function createNodeClient(options: NodeClientOptions): NodeClient {
           throw new Error("Single-turn runtimes do not support artifact dependency inputs");
         }
       }
-      const configuredAdapter = resolveAdapter(command.payload.runtime);
       releaseExecutor.assertWorkspaceBoundary(command.payload);
       if (releasingWorkspaces.has(command.payload.workspace.root))
         throw new Error("Workspace has a product publication in progress");
@@ -2103,9 +2117,16 @@ export function createNodeClient(options: NodeClientOptions): NodeClient {
           outcome: "unconfirmed",
         });
       }
-      const singleTurnRun = isSingleTurnTextRuntime(payload.runtime);
+      const workspaceAdapter = isWorkspaceAdapter(payload.runtime, adapter);
+      const singleTurnRun = isSingleTurnTextRuntime(payload.runtime) && !workspaceAdapter;
       if (!singleTurnRun) {
-        assertWorkspaceScope(plan.root, payload.policy_snapshot.filesystem_write_scope);
+        if (payload.execution_config?.workspace_access === "readonly") {
+          if (!workspaceAdapter)
+            throw new Error("Read-only workspace execution requires an ordinary local workspace adapter");
+          assertWorkspaceScope(plan.root, workspaceConfig.allowedRoots ?? []);
+        } else {
+          assertWorkspaceScope(plan.root, payload.policy_snapshot.filesystem_write_scope);
+        }
         if (workspaceConfig.allowedRoots) {
           assertRealWorkspaceScope(plan.root, workspaceConfig.allowedRoots);
           if (plan.kind === "worktree") assertRealWorkspaceScope(plan.baseRepo, workspaceConfig.allowedRoots);

@@ -1914,6 +1914,32 @@ test("controlled CLI catalog discovery preserves connection.dat v1 pairing and l
   assert.equal(multiEnv.ARTOO_AGY_BINARY, fakeAgyPath);
 });
 
+test("managed starts register only compatible Grok Build CLIs and drop stale local paths", async (context) => {
+  const root = temporary(context);
+  const state = join(root, "state");
+  const env = { PATH: root, ARTOO_HOME: state };
+  const shim = join(root, "grok.cmd");
+  const entry = join(root, "grok.mjs");
+  writeFileSync(shim, '@ECHO OFF\r\n"%dp0%\\grok.mjs" %*\r\n');
+  writeFileSync(entry, 'console.log("grok 0.1.2");');
+  assert.deepEqual(discoverRuntimes(env).runtimes, []);
+  assert.throws(() => validateConnection({ ...connection(root), grokBinary: "relative.exe" }), /connection is invalid/);
+  copyFileSync(new URL("../../apps/artood/test-fixtures/grok-build.mjs", import.meta.url), entry);
+  if (process.platform !== "win32" || process.arch !== "x64") {
+    assert.deepEqual(discoverRuntimes(env).runtimes, []);
+    return;
+  }
+  saveConnection(state, connection(root));
+  const enabled = await savedConnectionEnvironment(env);
+  assert.equal(enabled.env.ARTOO_RUNTIMES, "grok");
+  assert.equal(enabled.env.ARTOO_GROK_BINARY, realpathSync(shim));
+  assert.equal(loadConnection(state).version, 1);
+  const removed = await savedConnectionEnvironment({ ...env, PATH: "" });
+  assert.equal(removed.env.ARTOO_RUNTIMES, "none");
+  assert.equal(removed.env.ARTOO_GROK_BINARY, undefined);
+  assert.equal(loadConnection(state).grokBinary, undefined);
+});
+
 test("discoverRuntimes detects codex, claude-code, copilot, and agy on PATH and known Windows LOCALAPPDATA paths", (t) => {
   const root = temporary(t);
   const localAppData = join(root, "localappdata");

@@ -1,11 +1,20 @@
 import { z } from "zod";
 
 /** Closed set of built-in CLIs probed by controlled local discovery (T17 MVP). */
-export const DISCOVERABLE_CLI_IDS = ["codex", "claude-code", "copilot", "agy", "gemini", "opencode", "cursor"] as const;
+export const DISCOVERABLE_CLI_IDS = [
+  "codex",
+  "claude-code",
+  "copilot",
+  "agy",
+  "grok",
+  "gemini",
+  "opencode",
+  "cursor",
+] as const;
 export const DiscoverableCliIdSchema = z.enum(DISCOVERABLE_CLI_IDS);
 export type DiscoverableCliId = z.infer<typeof DiscoverableCliIdSchema>;
 
-export const WORKSPACE_CAPABLE_CLI_IDS = ["codex", "claude-code", "copilot", "agy"] as const;
+export const WORKSPACE_CAPABLE_CLI_IDS = ["codex", "agy", "grok", "copilot", "claude-code"] as const;
 export const WorkspaceCapableCliIdSchema = z.enum(WORKSPACE_CAPABLE_CLI_IDS);
 export type WorkspaceCapableCliId = z.infer<typeof WorkspaceCapableCliIdSchema>;
 
@@ -79,7 +88,7 @@ export const RUNTIME_TIERS = RuntimeTierSchema.options;
 export type RuntimeTier = z.infer<typeof RuntimeTierSchema>;
 
 export function runtimeTierForCliId(id: DiscoverableCliId): RuntimeTier {
-  if (id === "codex" || id === "claude-code") return "tier2_workspace_rw";
+  if (isWorkspaceCapableCliId(id) && !isSingleTurnTextRuntime(id)) return "tier2_workspace_rw";
   return "tier1_readonly";
 }
 
@@ -157,17 +166,16 @@ export const CliDiscoveryEntryV1Schema = z
         ctx.addIssue({
           code: "custom",
           path: ["execution_status"],
-          message: "existing_runtime is reserved for workspace-capable CLIs (codex, claude-code, copilot, agy)",
+          message: "existing_runtime is reserved for workspace-capable CLIs",
         });
       } else if (
-        (entry.id === "copilot" || entry.id === "agy") &&
-        entry.runtime_tier !== undefined &&
+        (entry.id === "grok" || (isSingleTurnTextRuntime(entry.id) && entry.runtime_tier !== undefined)) &&
         entry.runtime_tier !== "tier2_workspace_rw"
       ) {
         ctx.addIssue({
           code: "custom",
           path: ["runtime_tier"],
-          message: "copilot/agy existing_runtime entries must declare tier2_workspace_rw",
+          message: `${entry.id} existing_runtime entries must declare tier2_workspace_rw`,
         });
       }
     }
@@ -189,6 +197,15 @@ export const CliDiscoveryEntryV1Schema = z
     }
   });
 export type CliDiscoveryEntryV1 = z.infer<typeof CliDiscoveryEntryV1Schema>;
+
+export function isDispatchableWorkspaceCli(entry: CliDiscoveryEntryV1 | undefined): boolean {
+  return (
+    entry?.install_status === "installed" &&
+    entry.execution_status === "existing_runtime" &&
+    entry.runtime_tier === "tier2_workspace_rw" &&
+    entry.can_dispatch
+  );
+}
 
 export const MAX_CLI_DISCOVERY_ENTRIES = 16;
 

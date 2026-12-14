@@ -2,7 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ArrowRight, Bot, Monitor, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
 
-import { RuntimeModelIdSchema, type Approval, type Task, type ThinkingEffort } from "@artoo/domain";
+import {
+  isDispatchableWorkspaceCli,
+  isSingleTurnTextRuntime,
+  RuntimeModelIdSchema,
+  type Approval,
+  type Task,
+  type ThinkingEffort,
+} from "@artoo/domain";
 
 import { newIdempotencyKey } from "../api/idempotency.js";
 import type { DaemonPresence } from "../api/types.js";
@@ -30,18 +37,24 @@ function isInstanceSingleTurn(
   return isRestrictedSingleTurnRuntime(instance.runtime, { advertisedRuntime, discoveryEntry });
 }
 
-function singleTurnUnavailableReason(
+function runtimeUnavailableReason(
   instance: { runtime: string; computer_id: string },
   computers: readonly { id: string; status: string }[] | undefined,
   daemons: readonly DaemonPresence[] | undefined,
 ): string | undefined {
-  if (!isInstanceSingleTurn(instance, daemons)) return undefined;
+  if (instance.runtime !== "grok" && !isInstanceSingleTurn(instance, daemons)) return undefined;
   if (daemons) {
     const daemon = daemons.find((item) => item.computer_id === instance.computer_id);
     if (!daemon || !daemon.connected || daemon.status !== "online") {
       return "node offline";
     }
     const entry = daemon.cli_discovery?.entries.find((item) => item.id === instance.runtime);
+    if (instance.runtime === "grok") {
+      const available = daemon.runtimes.some(
+        (item) => item.runtime === instance.runtime && item.status === "available",
+      );
+      return available && isDispatchableWorkspaceCli(entry) ? undefined : "Grok Build not ready on this node";
+    }
     if (!entry || !entry.can_dispatch) {
       return "unverified or dispatch eligibility lost";
     }
@@ -51,6 +64,7 @@ function singleTurnUnavailableReason(
   if (computer && computer.status !== "online") {
     return "node offline";
   }
+  if (instance.runtime === "grok") return "waiting for Grok Build status";
   return undefined;
 }
 
@@ -107,7 +121,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const approvalReasonId = useId();
   const worktreeHelpId = useId();
   const availabilityReasonId = useId();
-  const singleTurnAvailabilityReasonId = useId();
+  const runtimeAvailabilityReasonId = useId();
   const overrideModelListId = useId();
   const approvalBlockReason = executionApprovalBlockReason(task.id, approvals);
   const bootstrap = useQuery({
@@ -119,7 +133,9 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const instances = squad.instances.filter(
     (instance) => instance.status !== "disabled" && instance.config.enabled !== false,
   );
-  const hasCliRuntimeInstance = instances.some((instance) => ["copilot", "agy"].includes(instance.runtime));
+  const hasCliRuntimeInstance = instances.some(
+    (instance) => isSingleTurnTextRuntime(instance.runtime) || instance.runtime === "grok",
+  );
   const daemons = useDaemons({ enabled: task.status === "ready" && hasCliRuntimeInstance });
   const assigneeUnavailable = !!assignee && !!bootstrap.data && !instances.some((instance) => instance.id === assignee);
   const assignmentLabel = (instance: (typeof instances)[number], unavailableReason?: string): string => {
@@ -149,12 +165,16 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
     onSuccess: invalidate,
   });
   const selectedInstance = bootstrap.data?.agent_instances.find((instance) => instance.id === assignee);
-  const selectedSingleTurnUnavailableReason = selectedInstance
-    ? singleTurnUnavailableReason(selectedInstance, bootstrap.data?.computers, daemons.data?.daemons)
+  const selectedExecConfig = selectedInstance ? instanceExecutionConfig(selectedInstance) : null;
+  const selectedSingleTurn = selectedInstance ? isInstanceSingleTurn(selectedInstance, daemons.data?.daemons) : false;
+  const selectedReadOnly = selectedExecConfig?.workspace_access === "readonly";
+  const useWorktree = branchBacked && !selectedSingleTurn && !selectedReadOnly;
+  const selectedRuntimeUnavailableReason = selectedInstance
+    ? runtimeUnavailableReason(selectedInstance, bootstrap.data?.computers, daemons.data?.daemons)
     : undefined;
   const assign = useMutation({
     mutationFn: () => {
-      if (assigneeUnavailable || selectedSingleTurnUnavailableReason)
+      if (assigneeUnavailable || selectedRuntimeUnavailableReason)
         throw new Error("Choose an available agent or Automatic selection before assigning work.");
       const trimmedModel = overrideModel.trim();
       if (trimmedModel && !RuntimeModelIdSchema.safeParse(trimmedModel).success) {
@@ -163,7 +183,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
       const key = newIdempotencyKey();
       const body = {
         ...(assignee ? { mode: "manual" as const, agent_instance_id: assignee } : { mode: "auto" as const }),
-        ...(branchBacked ? { branch_backed: true } : {}),
+        ...(useWorktree ? { branch_backed: true } : {}),
         ...(trimmedModel ? { model: trimmedModel } : {}),
         ...(overrideEffort ? { thinking_effort: overrideEffort } : {}),
       };
@@ -196,9 +216,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
   const busy = ready.isPending || assign.isPending || retry.isPending || requestApproval.isPending;
   const selectedAgent = bootstrap.data?.agents.find((agent) => agent.id === selectedInstance?.agent_id);
   const selectedComputer = bootstrap.data?.computers.find((computer) => computer.id === selectedInstance?.computer_id);
-  const selectedExecConfig = selectedInstance ? instanceExecutionConfig(selectedInstance) : null;
   const selectedModelGuide = modelGuideForRuntime(selectedInstance?.runtime ?? "codex");
-  const selectedSingleTurn = selectedInstance ? isInstanceSingleTurn(selectedInstance, daemons.data?.daemons) : false;
   const singleTurnTaskBlockedReason =
     selectedSingleTurn && (task.goal_id !== null || task.required_capabilities.length > 0)
       ? "Single-turn text-only CLI runtimes only support standalone tasks without a linked goal or required capabilities."
@@ -250,9 +268,19 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
               value={assignee}
               onChange={(event) => {
                 const selected = instances.find((instance) => instance.id === event.target.value);
+                if (selected?.runtime !== selectedInstance?.runtime) {
+                  setOverrideModel("");
+                  setOverrideEffort("");
+                  setOverrideError(null);
+                }
                 setAssignee(event.target.value);
                 setAssigneeLabel(selected ? assignmentLabel(selected) : "");
-                if (selected && isInstanceSingleTurn(selected, daemons.data?.daemons)) setBranchBacked(false);
+                if (
+                  selected &&
+                  (isInstanceSingleTurn(selected, daemons.data?.daemons) ||
+                    instanceExecutionConfig(selected)?.workspace_access === "readonly")
+                )
+                  setBranchBacked(false);
               }}
               disabled={busy}
             >
@@ -263,7 +291,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 </option>
               ) : null}
               {instances.map((instance) => {
-                const unavailableReason = singleTurnUnavailableReason(
+                const unavailableReason = runtimeUnavailableReason(
                   instance,
                   bootstrap.data?.computers,
                   daemons.data?.daemons,
@@ -339,10 +367,11 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 {singleTurnTaskBlockedReason}
               </p>
             )}
-            {selectedSingleTurnUnavailableReason && (
-              <p className="work-assignment__approval" id={singleTurnAvailabilityReasonId} role="status">
-                This single-turn runtime instance is currently unavailable ({selectedSingleTurnUnavailableReason}).
-                Verify the node is online and its connection is verified, or choose another instance.
+            {selectedRuntimeUnavailableReason && (
+              <p className="work-assignment__approval" id={runtimeAvailabilityReasonId} role="status">
+                This {selectedSingleTurn ? "single-turn runtime" : "runtime"} instance is currently unavailable (
+                {selectedRuntimeUnavailableReason}). Check the node connection and CLI status, or choose another
+                instance.
               </p>
             )}
             <details className="resource-details">
@@ -386,9 +415,9 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
               <label>
                 <input
                   type="checkbox"
-                  checked={branchBacked}
+                  checked={useWorktree}
                   onChange={(event) => setBranchBacked(event.target.checked)}
-                  disabled={busy || selectedSingleTurn}
+                  disabled={busy || selectedSingleTurn || selectedReadOnly}
                   aria-describedby={worktreeHelpId}
                 />{" "}
                 Use an isolated Git worktree
@@ -396,9 +425,11 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
               <p className="work-help" id={worktreeHelpId}>
                 {selectedSingleTurn
                   ? "Single-turn text-only runtimes run without tools in an isolated empty directory and do not support Git worktrees or file edits."
-                  : "Requires a Git repository configured on the execution computer and an unused workspace path. Completed, failed and stopped work stays there. Use a new workspace for each isolated execution."}
+                  : selectedReadOnly
+                    ? "Read-only instances use their existing workspace without creating a Git worktree."
+                    : "Requires a Git repository configured on the execution computer and an unused workspace path. Completed, failed and stopped work stays there. Use a new workspace for each isolated execution."}
               </p>
-              {branchBacked &&
+              {useWorktree &&
               selectedComputer &&
               !selectedComputer.execution_features?.includes("workspace-allocation.per-run-v1") ? (
                 <p className="work-help" role="status">
@@ -417,13 +448,13 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 !!approvalBlockReason ||
                 assigneeUnavailable ||
                 !!singleTurnTaskBlockedReason ||
-                !!selectedSingleTurnUnavailableReason
+                !!selectedRuntimeUnavailableReason
               }
               aria-describedby={
                 [
                   approvalBlockReason ? approvalReasonId : "",
                   assigneeUnavailable ? availabilityReasonId : "",
-                  selectedSingleTurnUnavailableReason ? singleTurnAvailabilityReasonId : "",
+                  selectedRuntimeUnavailableReason ? runtimeAvailabilityReasonId : "",
                 ]
                   .filter(Boolean)
                   .join(" ") || undefined

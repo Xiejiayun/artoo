@@ -970,12 +970,44 @@ async function assignTaskInTransaction(
     assistantTurnId,
     capabilities: verificationSnapshot?.capabilities,
   });
+  const [logicalAgentConfigRow] = await tx
+    .select({ configuration: logicalAgentConfigurations.configuration })
+    .from(logicalAgentConfigurations)
+    .where(
+      and(
+        eq(logicalAgentConfigurations.agentId, instance.agentId),
+        eq(logicalAgentConfigurations.organizationId, ctx.organizationId),
+      ),
+    );
+  const instanceExecutionConfig = extractInstanceExecutionConfig(instance.config as Record<string, unknown> | null);
+  const effectiveExecutionConfig = resolveEffectiveExecutionConfig(
+    req,
+    instance.runtime,
+    instanceExecutionConfig,
+    instance.config !== null &&
+      typeof instance.config === "object" &&
+      !Array.isArray(instance.config) &&
+      (instance.config as Record<string, unknown>).execution === null,
+    logicalAgentConfigRow?.configuration,
+  );
+  if (
+    effectiveExecutionConfig?.workspace_access === "readonly" &&
+    (workspaceBranch !== null || verificationSnapshot || workspaceAllocation)
+  ) {
+    throw AppError.conflict(
+      "Read-only execution requires an ordinary workspace without a Git worktree or verification",
+      {
+        reason: "readonly_workspace_conflict",
+      },
+    );
+  }
   const contextPack = await contextPackService.buildRunContextPack(ctx, tx, {
     runId,
     agentInstanceId: instance.id,
     task: row,
     workspaceRoot,
     writePaths,
+    readOnlyWorkspace: effectiveExecutionConfig?.workspace_access === "readonly",
     assistantTurnId,
     ...(verificationSnapshot ? { verification: verificationSnapshot } : {}),
   });
@@ -1092,25 +1124,6 @@ async function assignTaskInTransaction(
       throw AppError.conflict("Owned result profile changed during assignment");
   }
 
-  const [logicalAgentConfigRow] = await tx
-    .select({ configuration: logicalAgentConfigurations.configuration })
-    .from(logicalAgentConfigurations)
-    .where(
-      and(
-        eq(logicalAgentConfigurations.agentId, instance.agentId),
-        eq(logicalAgentConfigurations.organizationId, ctx.organizationId),
-      ),
-    );
-  const instanceExecutionConfig = extractInstanceExecutionConfig(instance.config as Record<string, unknown> | null);
-  const effectiveExecutionConfig = resolveEffectiveExecutionConfig(
-    req,
-    instanceExecutionConfig,
-    instance.config !== null &&
-      typeof instance.config === "object" &&
-      !Array.isArray(instance.config) &&
-      (instance.config as Record<string, unknown>).execution === null,
-    logicalAgentConfigRow?.configuration,
-  );
   if (
     effectiveExecutionConfig &&
     hasExplicitExecutionOverrides(effectiveExecutionConfig) &&
@@ -1625,9 +1638,11 @@ export async function retryTask(ctx: ServerContext, taskId: string): Promise<Tas
 
 function resolveEffectiveExecutionConfig(
   req: AssignRequest,
+  runtime: string,
   instanceConfig: RuntimeExecutionConfigV1 | null,
   instanceExecutionExplicitlyCleared: boolean,
   logicalConfig?: {
+    default_runtime?: string | null;
     default_model?: string | null;
     default_thinking_effort?: RuntimeExecutionConfigV1["thinking_effort"];
     default_workspace_access?: RuntimeExecutionConfigV1["workspace_access"] | null;
@@ -1640,10 +1655,11 @@ function resolveEffectiveExecutionConfig(
   } = {};
 
   if (!instanceExecutionExplicitlyCleared) {
-    if (logicalConfig?.default_model !== undefined && logicalConfig.default_model !== null) {
+    const matchesRuntime = logicalConfig?.default_runtime == null || logicalConfig.default_runtime === runtime;
+    if (matchesRuntime && logicalConfig?.default_model != null) {
       merged.model = logicalConfig.default_model;
     }
-    if (logicalConfig?.default_thinking_effort !== undefined && logicalConfig.default_thinking_effort !== null) {
+    if (matchesRuntime && logicalConfig?.default_thinking_effort != null) {
       merged.thinking_effort = logicalConfig.default_thinking_effort;
     }
     if (logicalConfig?.default_workspace_access !== undefined && logicalConfig.default_workspace_access !== null) {

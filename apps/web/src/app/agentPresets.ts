@@ -1,6 +1,7 @@
 import {
   RECOMMENDED_TEAM_PRESETS_V1,
   THINKING_EFFORT_LEVELS,
+  WORKSPACE_CAPABLE_CLI_IDS,
   extractInstanceExecutionConfig,
   type AgentInstance,
   type AgentRuntime,
@@ -16,11 +17,12 @@ import {
   type WorkspaceAccessMode,
 } from "@artoo/domain";
 
-export const PRIMARY_CLI_RUNTIMES = ["codex", "agy", "copilot", "claude-code"] as const;
+export const PRIMARY_CLI_RUNTIMES = WORKSPACE_CAPABLE_CLI_IDS;
 
 export const RUNTIME_DISPLAY_LABELS: Record<string, string> = {
   codex: "Codex",
   agy: "Antigravity (agy)",
+  grok: "Grok Build CLI",
   copilot: "GitHub Copilot",
   "claude-code": "Claude Code",
   gemini: "Gemini CLI",
@@ -67,6 +69,11 @@ export const RUNTIME_MODEL_GUIDES: Record<string, RuntimeModelGuide> = {
     ],
     supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
     hint: "Uses Antigravity CLI (--model with base model IDs + --effort). Avoid adding effort suffixes when Thinking effort is set.",
+  },
+  grok: {
+    suggestedModels: [],
+    supportedEfforts: THINKING_EFFORT_LEVELS,
+    hint: "Uses xAI Grok Build on Windows. Leave model and effort blank for CLI defaults. File tools only; no shell or MCP tools.",
   },
   copilot: {
     suggestedModels: ["gpt-5.4", "gpt-5.3-codex", "claude-sonnet-4.6", "gpt-6.1-sol"],
@@ -194,8 +201,8 @@ export function createEditableSlotsFromPreset(
       description: member.description,
       instructions: member.instructions,
       capabilities: [...member.capabilities],
-      model: member.execution_config.model ?? "",
-      thinking_effort: member.execution_config.thinking_effort ?? "",
+      model: resolvedRuntime === preferred ? (member.execution_config.model ?? "") : "",
+      thinking_effort: resolvedRuntime === preferred ? (member.execution_config.thinking_effort ?? "") : "",
       workspace_access: member.execution_config.workspace_access ?? "workspace_rw",
     };
   });

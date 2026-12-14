@@ -4,6 +4,7 @@ import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Approval } from "@artoo/domain";
 import { ApiClientError } from "../api/client.js";
+import type { DaemonPresence } from "../api/types.js";
 
 import {
   approvalFixture,
@@ -383,6 +384,86 @@ describe("execution approval assignment gate", () => {
       /Single-turn text-only CLI runtimes only support standalone tasks/,
     );
     expect(screen.getByRole("button", { name: "Assign" })).toBeDisabled();
+  });
+
+  it("clears incompatible overrides and blocks a read-only Grok assignment if discovery is lost", async () => {
+    const bootstrap = bootstrapFixture();
+    const original = bootstrap.agent_instances[0]!;
+    bootstrap.agent_instances.push({
+      ...original,
+      id: "instance_grok",
+      runtime: "grok",
+      execution_config: { version: 1, workspace_access: "readonly" },
+    });
+    const daemon: DaemonPresence = {
+      computer_id: original.computer_id,
+      display_name: "Local Mock",
+      status: "online",
+      connected: true,
+      last_heartbeat_at: original.created_at,
+      heartbeat_age_ms: 1000,
+      active_runs: 0,
+      runtimes: [
+        {
+          id: "rt_grok",
+          organization_id: original.organization_id,
+          computer_id: original.computer_id,
+          runtime: "grok",
+          status: "available",
+          capabilities: ["code.read"],
+        },
+      ],
+      cli_discovery: {
+        version: 1,
+        observed_at: original.created_at,
+        entries: [
+          {
+            id: "grok",
+            display_name: "Grok Build CLI",
+            runtime_tier: "tier2_workspace_rw",
+            version: "0.1.2",
+            install_status: "installed",
+            execution_status: "existing_runtime",
+            reason_code: "existing_runtime",
+            reason: "Available",
+            can_verify: false,
+            can_dispatch: true,
+          },
+        ],
+      },
+    };
+    const queryClient = createTestQueryClient();
+    const assignTask = vi.fn();
+    const client = fakeApi({
+      assignTask,
+      bootstrap: async () => bootstrap,
+      listDaemons: async () => ({ daemons: [daemon] }),
+    });
+    const task = taskFixture({ id: "task_read", title: "Read", status: "ready", required_capabilities: ["code.read"] });
+    renderWithProviders(<TaskActions task={task} approvals={[]} />, { client, queryClient });
+    const user = userEvent.setup();
+    const option = await screen.findByRole("option", { name: /Mock Coder.*grok/ });
+    await waitFor(() => expect(option).toBeEnabled());
+    const assignment = screen.getByLabelText("Assignment");
+    const worktree = screen.getByRole("checkbox", { name: "Use an isolated Git worktree" });
+    await user.selectOptions(assignment, original.id);
+    await user.click(worktree);
+    await user.click(screen.getByText("Model & effort override (optional)"));
+    await user.type(screen.getByLabelText("Override model"), "previous-cli");
+    await user.selectOptions(screen.getByLabelText("Override thinking effort"), "high");
+    await user.selectOptions(assignment, "instance_grok");
+    expect(screen.getByLabelText("Override model")).toHaveValue("");
+    expect(screen.getByLabelText("Override thinking effort")).toHaveValue("");
+    expect(worktree).toBeDisabled();
+    expect(worktree).not.toBeChecked();
+    const assign = screen.getByRole("button", { name: "Assign" });
+    expect(assign).toBeEnabled();
+    await act(async () => {
+      queryClient.setQueryData(queryKeys.daemons, { daemons: [{ ...daemon, cli_discovery: null }] });
+    });
+    await waitFor(() => expect(assign).toBeDisabled());
+    expect(assign).toHaveAccessibleDescription(/Grok Build not ready/);
+    expect(assignTask).not.toHaveBeenCalled();
   });
 
   it("disables single-turn instances when the node is offline or loses can_dispatch eligibility", async () => {

@@ -7,7 +7,7 @@ import {
 import type { RunEvent } from "@artoo/protocol";
 import { createStructuredActivity } from "./structured-activity.js";
 
-export type ProcessOutputFormat = "plain" | "codex-json" | "claude-json" | "copilot-json" | "agy-json";
+export type ProcessOutputFormat = "plain" | "codex-json" | "claude-json" | "copilot-json" | "agy-json" | "grok-json";
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as RecordValue) : undefined;
@@ -22,6 +22,8 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
   let candidate: string | undefined;
   let copilotStreamedText = "";
   let agyStreamedText = "";
+  let grokText = "";
+  let grokEnded = false;
   let answer: string | undefined;
   let usage: RunUsagePayload | undefined;
   let sessionId: string | undefined;
@@ -36,7 +38,7 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
     const input = count("input_tokens") ?? count("prompt_tokens"),
       output = count("output_tokens");
     const cached =
-      count(format === "claude-json" ? "cache_read_input_tokens" : "cached_input_tokens") ??
+      count(format === "claude-json" || format === "grok-json" ? "cache_read_input_tokens" : "cached_input_tokens") ??
       count("cache_read_tokens") ??
       count("cache_read");
     if (input !== undefined) fields.input_tokens = input;
@@ -69,11 +71,13 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
   }
 
   return {
-    consume(line: string): RunActivityPayload | undefined {
+    consume(line: string, reportOutput?: (text: string) => void): RunActivityPayload | undefined {
+      if (format !== "grok-json") reportOutput?.(line);
       let parsed: unknown;
       try {
         parsed = JSON.parse(line);
       } catch {
+        if (format === "grok-json" && line.trim()) failure ??= "Invalid Grok Build streaming JSON";
         return;
       }
       const event = record(parsed);
@@ -178,6 +182,37 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
             usage = { ...usage, provider_session_id: sessionId };
           }
         }
+      } else if (format === "grok-json") {
+        if (grokEnded) {
+          failure ??= "Unexpected Grok Build event after end";
+        } else if (event.type === "text" && typeof event.data === "string") {
+          if (grokText.length + event.data.length > 200_000) failure ??= "assistant answer exceeds 200000 characters";
+          else {
+            grokText += event.data;
+            reportOutput?.(event.data);
+          }
+        } else if (event.type === "tool_call") {
+          grokText = "";
+        } else if (event.type === "max_turns_reached") {
+          failure ??= "Grok Build reached its turn limit";
+        } else if (event.type === "error" || event.type === "end") {
+          grokEnded = true;
+          if (typeof event.sessionId === "string" && event.sessionId.length > 0 && event.sessionId.length <= 500)
+            sessionId = event.sessionId;
+          const partial = event.usage_is_incomplete === true;
+          saveUsage(
+            partial ? undefined : record(event.usage),
+            partial || event.cost_is_partial === true ? undefined : event.total_cost_usd,
+          );
+          if (event.type === "error") {
+            failure ??= "Grok Build reported a failed turn";
+          } else if (event.stopReason !== "end_turn") {
+            failure ??= "Grok Build stopped before completing the turn";
+          } else {
+            recordFinalAnswerText(grokText);
+            if (!answer) failure ??= "Grok Build did not return a final answer";
+          }
+        }
       } else if (format === "agy-json") {
         if (event.event === "init") {
           if (typeof event.conversation_id === "string" && event.conversation_id.length <= 500) {
@@ -258,6 +293,7 @@ export function createStructuredOutput(format: ProcessOutputFormat, sanitize?: (
       return events;
     },
     failureReason(): string | undefined {
+      if (format === "grok-json" && !grokEnded) return failure ?? "Grok Build exited without a terminal event";
       return failure;
     },
   };

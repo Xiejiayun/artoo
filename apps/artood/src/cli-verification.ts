@@ -92,9 +92,15 @@ export function createSingleTurnRuntimeController(
     });
     return samplerInstance;
   };
+  const compatibleInventory = (inventory: CliDiscoveryInventoryV1): CliDiscoveryInventoryV1 => ({
+    ...inventory,
+    entries: inventory.entries.filter(
+      (entry) => entry.id !== "grok" || entry.install_status !== "missing" || options.registeredRuntimes?.has(entry.id),
+    ),
+  });
   const sampler: CliDiscoverySampler = {
-    snapshot: () => getSampler().snapshot(),
-    refresh: () => getSampler().refresh(),
+    snapshot: () => compatibleInventory(getSampler().snapshot()),
+    refresh: () => compatibleInventory(getSampler().refresh()),
     candidate: (id) => getSampler().candidate(id),
   };
 

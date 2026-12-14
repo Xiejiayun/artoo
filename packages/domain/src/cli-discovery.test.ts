@@ -6,6 +6,8 @@ import {
   DISCOVERABLE_CLI_IDS,
   SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1,
   isSingleTurnTextRuntime,
+  isWorkspaceCapableCliId,
+  runtimeTierForCliId,
 } from "./cli-discovery.js";
 
 describe("cli discovery domain contracts", () => {
@@ -46,12 +48,40 @@ describe("cli discovery domain contracts", () => {
   } as const;
 
   it("exposes controlled catalog ids and single-turn runtime helper", () => {
-    expect(DISCOVERABLE_CLI_IDS).toEqual(["codex", "claude-code", "copilot", "agy", "gemini", "opencode", "cursor"]);
+    expect(DISCOVERABLE_CLI_IDS).toEqual([
+      "codex",
+      "claude-code",
+      "copilot",
+      "agy",
+      "grok",
+      "gemini",
+      "opencode",
+      "cursor",
+    ]);
     expect(SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1).toBe("single-turn-text-runtime.v1");
     expect(isSingleTurnTextRuntime("copilot")).toBe(true);
     expect(isSingleTurnTextRuntime("agy")).toBe(true);
     expect(isSingleTurnTextRuntime("gemini")).toBe(false);
     expect(isSingleTurnTextRuntime("codex")).toBe(false);
+  });
+
+  it("admits Grok Build as a workspace CLI, not a legacy single-turn runtime", () => {
+    expect(isWorkspaceCapableCliId("grok")).toBe(true);
+    expect(runtimeTierForCliId("grok")).toBe("tier2_workspace_rw");
+    expect(isSingleTurnTextRuntime("grok")).toBe(false);
+    const grok = { ...readyCopilot, id: "grok", display_name: "Grok Build CLI" };
+    expect(CliDiscoveryEntryV1Schema.safeParse(grok).success).toBe(false);
+    const registered = {
+      ...grok,
+      execution_status: "existing_runtime",
+      reason_code: "existing_runtime",
+      can_verify: false,
+    };
+    expect(CliDiscoveryEntryV1Schema.safeParse({ ...registered, runtime_tier: undefined }).success).toBe(false);
+    expect(CliDiscoveryEntryV1Schema.safeParse({ ...registered, runtime_tier: "tier1_readonly" }).success).toBe(false);
+    expect(CliDiscoveryEntryV1Schema.safeParse({ ...registered, runtime_tier: "tier2_workspace_rw" }).success).toBe(
+      true,
+    );
   });
 
   it("accepts valid discovery entries and inventory snapshots", () => {

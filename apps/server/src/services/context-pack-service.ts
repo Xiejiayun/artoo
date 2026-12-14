@@ -84,6 +84,7 @@ export interface BuildContextPackParams {
   workspaceRoot: string | null;
   /** The run's declared write paths (#20); drives policy file-scope when present. */
   writePaths?: readonly string[];
+  readOnlyWorkspace?: boolean;
   /** Selected once by assignment from its current authenticated node connection. */
   verification?: { profile_id: string; capabilities?: VerificationCapabilities };
 }
@@ -836,7 +837,8 @@ export async function buildRunContextPack(
     workspace: { root: workspaceRoot, file_scope: [] },
     policy: {
       ...(discussion || independentReview || requestedOpinion ? { execution_mode: "discussion" as const } : {}),
-      filesystem_write_scope: discussion || independentReview || requestedOpinion ? [] : filesystemWriteScope,
+      filesystem_write_scope:
+        discussion || independentReview || requestedOpinion || params.readOnlyWorkspace ? [] : filesystemWriteScope,
       requires_approval: ["git.push", "external.post"],
     },
     memory: {

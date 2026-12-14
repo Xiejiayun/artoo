@@ -126,6 +126,18 @@ export function createStructuredActivity(
         add(operation(callId, name, failed ? "failed" : "completed", undefined, responseContent, exitCode));
         if (typeof callId === "string") names.delete(callId);
       }
+    } else if (format === "grok-json" && typeof event.toolCallId === "string") {
+      const callId = event.toolCallId;
+      if (event.type === "tool_call") {
+        const name = typeof event.kind === "string" ? event.kind : "tool";
+        if (names.size >= 1024) names.delete(names.keys().next().value!);
+        names.set(callId, name);
+        add(operation(callId, name, "started"));
+      } else if (event.type === "tool_call_update") {
+        const phase = event.status === "completed" || event.status === "failed" ? event.status : "updated";
+        add(operation(callId, names.get(callId) ?? "tool", phase));
+        if (phase !== "updated") names.delete(callId);
+      }
     } else if (format === "agy-json" && event.event === "step_update") {
       const update = record(event.step_update);
       if (!update || update.step_type !== "tool") return;
