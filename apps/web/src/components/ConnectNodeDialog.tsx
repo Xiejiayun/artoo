@@ -11,7 +11,7 @@ import { ActionError } from "./ActionError.js";
 import "./node-onboarding.css";
 
 export const DAEMON_CONNECT_PACKAGE = "@jiayunxie/artood";
-export const DAEMON_CONNECT_VERSION = "0.1.0-rc.9";
+export const DAEMON_CONNECT_VERSION = "0.1.0-rc.11";
 const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const PACKAGE_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const PLATFORM_LABELS: Record<"windows" | "linux" | "macos", string> = {

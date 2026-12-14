@@ -163,7 +163,7 @@ export async function bootstrap(
         .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
     return { ...mapAgent(row), lifecycle };
   });
-  const rawDaemonVersion = process.env.ARTOO_DAEMON_PACKAGE_VERSION?.trim() || "0.1.0-rc.9";
+  const rawDaemonVersion = process.env.ARTOO_DAEMON_PACKAGE_VERSION?.trim() || "0.1.0-rc.11";
   const rawDaemonName = process.env.ARTOO_DAEMON_PACKAGE_NAME?.trim() || "@jiayunxie/artood";
   const envSupportedPlatforms = process.env.ARTOO_DAEMON_SUPPORTED_PLATFORMS?.split(",")
     .map((value) => value.trim())
