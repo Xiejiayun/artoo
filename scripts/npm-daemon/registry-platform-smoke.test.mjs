@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { connectVersion } from "../azure-release/daemon-registry.mjs";
 import { parseSmokeArguments, validatePackageMetadata } from "./package-smoke.mjs";
 import {
   fetchPinnedRelease,
@@ -61,9 +63,14 @@ test("Windows qualification validates the current package platform contract with
     assert.throws(() => validatePackageMetadata({ ...metadata, ...change }, options));
 });
 
-test("published verification fixes rc.10 and rejects package overrides, unpinned sources and unsupported hosts", () => {
+test("Web onboarding pins the same daemon version as Windows registry verification", () => {
+  const dialog = readFileSync(new URL("../../apps/web/src/components/ConnectNodeDialog.tsx", import.meta.url), "utf8");
+  assert.equal(connectVersion(dialog), releaseVersion);
+});
+
+test("published verification fixes rc.11 and rejects package overrides, unpinned sources and unsupported hosts", () => {
   assert.equal(releaseName, "@jiayunxie/artood");
-  assert.equal(releaseVersion, "0.1.0-rc.10");
+  assert.equal(releaseVersion, "0.1.0-rc.11");
   assert.equal(parseRegistryArguments(args).sourceCommit, source);
   for (const extra of [
     ["--version", "latest"],

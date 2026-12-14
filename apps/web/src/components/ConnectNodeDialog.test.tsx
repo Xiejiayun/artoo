@@ -34,7 +34,7 @@ const device: Device = {
 describe("one-command machine connection", () => {
   it.each(["windows", "linux", "macos", "npm"] as const)("uses the pinned official npm package on %s", (platform) => {
     expect(daemonConnectCommand("https://artoo.example.com", "ABCD-1234", platform)).toBe(
-      "npx -y @jiayunxie/artood@0.1.0-rc.9 connect --server https://artoo.example.com --code ABCD-1234",
+      "npx -y @jiayunxie/artood@0.1.0-rc.11 connect --server https://artoo.example.com --code ABCD-1234",
     );
   });
 
