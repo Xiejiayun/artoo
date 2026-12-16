@@ -23,7 +23,7 @@ test("computer connection uses the official npm package on Windows x64", async (
     expect(paired.request().postDataJSON()).toEqual({ intended_platform: platform });
     const { code } = await paired.json();
     const command = dialog.getByLabel("Connection command");
-    const expected = `npx -y @jiayunxie/artood@0.1.0-rc.11 connect --server ${new URL(page.url()).origin} --code ${code}`;
+    const expected = `npx -y @jiayunxie/artood@1.0.0 connect --server ${new URL(page.url()).origin} --code ${code}`;
     await expect(command).toHaveText(expected);
     await dialog.getByRole("button", { name: "Copy command", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Copied", exact: true })).toBeVisible();

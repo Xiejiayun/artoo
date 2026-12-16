@@ -9,6 +9,7 @@ import { parseSmokeArguments, validatePackageMetadata } from "./package-smoke.mj
 import {
   fetchPinnedRelease,
   metadataUrl,
+  packageUrl,
   parseRegistryArguments,
   releaseName,
   releaseVersion,
@@ -68,9 +69,9 @@ test("Web onboarding pins the same daemon version as Windows registry verificati
   assert.equal(connectVersion(dialog), releaseVersion);
 });
 
-test("published verification fixes rc.11 and rejects package overrides, unpinned sources and unsupported hosts", () => {
+test("published verification pins 1.0.0 and rejects package overrides, unpinned sources and unsupported hosts", () => {
   assert.equal(releaseName, "@jiayunxie/artood");
-  assert.equal(releaseVersion, "0.1.0-rc.11");
+  assert.equal(releaseVersion, "1.0.0");
   assert.equal(parseRegistryArguments(args).sourceCommit, source);
   for (const extra of [
     ["--version", "latest"],
@@ -119,7 +120,7 @@ test("candidate smoke keeps local tarball installation by default and registry m
   );
 });
 
-function httpFixture({ published = {}, body = bytes } = {}) {
+function httpFixture({ published = {}, body = bytes, tags = { latest: releaseVersion } } = {}) {
   const calls = [];
   const request = async (url, options) => {
     calls.push(url);
@@ -135,6 +136,7 @@ function httpFixture({ published = {}, body = bytes } = {}) {
         }),
         { status: 200 },
       );
+    if (url === packageUrl) return Response.json({ name: releaseName, "dist-tags": tags });
     assert.equal(url, tarballUrl);
     return new Response(body, { status: 200 });
   };
@@ -144,10 +146,17 @@ function httpFixture({ published = {}, body = bytes } = {}) {
 test("official metadata and independently downloaded bytes must match both validated hashes", async () => {
   const fixture = httpFixture();
   const release = await fetchPinnedRelease(pins, fixture.request);
-  assert.deepEqual(fixture.calls, [metadataUrl, tarballUrl]);
+  assert.deepEqual(fixture.calls, [metadataUrl, packageUrl, tarballUrl]);
   assert.deepEqual(release.bytes, bytes);
+  assert.equal(release.registry.distTag, "latest");
   assert.equal(release.registry.sha256, pins.sha256);
   assert.equal(release.registry.integrity, pins.integrity);
+});
+
+test("a stable package only available under next does not qualify as latest", async () => {
+  const fixture = httpFixture({ tags: { latest: "0.0.0-stage", next: releaseVersion } });
+  await assert.rejects(fetchPinnedRelease(pins, fixture.request), /latest does not point to the release/);
+  assert.deepEqual(fixture.calls, [metadataUrl, packageUrl]);
 });
 
 test("changed package identity, integrity or URL is rejected before fetching any tarball", async () => {

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       version:
-        description: Exact package version, for example 0.1.0-rc.1
+        description: Exact package version (stable uses latest, prerelease uses next)
         required: true
         type: string
       sha256:
@@ -68,10 +68,12 @@ jobs:
           import assert from 'node:assert/strict';
           import { appendFileSync } from 'node:fs';
           import { join } from 'node:path';
+          import { publicationChannel } from './scripts/azure-release/daemon-publication.mjs';
           assert.match(process.env.RELEASE_TAG, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
-          assert.match(process.env.PACKAGE_VERSION, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/);
+          const { distTag } = publicationChannel(process.env.PACKAGE_VERSION);
           assert.match(process.env.PACKAGE_SHA256, /^[0-9a-fA-F]{64}$/);
           const asset = `jiayunxie-artood-${process.env.PACKAGE_VERSION}.tgz`;
+          appendFileSync(process.env.GITHUB_ENV, `NPM_DIST_TAG=${distTag}\n`);
           appendFileSync(process.env.GITHUB_ENV, `PACKAGE_ASSET=${asset}\nPACKAGE_TARBALL=${join(process.env.STAGING_ROOT, asset)}\n`);
           NODE
           umask 077
@@ -160,7 +162,7 @@ jobs:
         timeout-minutes: 5
         working-directory: ${{ runner.temp }}
         run: |
-          npm stage publish "$PACKAGE_TARBALL" --tag next --access public --ignore-scripts --registry=https://registry.npmjs.org/ --json > "$STAGING_ROOT/staged.json"
+          npm stage publish "$PACKAGE_TARBALL" --tag "$NPM_DIST_TAG" --access public --ignore-scripts --registry=https://registry.npmjs.org/ --json > "$STAGING_ROOT/staged.json"
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { appendFileSync, readFileSync } from 'node:fs';
@@ -171,7 +173,7 @@ jobs:
           assert.equal(result.name, '@jiayunxie/artood');
           assert.equal(result.version, process.env.PACKAGE_VERSION);
           assert.match(result.stageId, /^[A-Za-z0-9._:-]{1,256}$/);
-          const summary = `Staged **${result.name}@${result.version}** with tag **next**.\n\nStage ID: \`${result.stageId}\`\n\nSource commit: \`${process.env.SOURCE_COMMIT}\`\n\nTarball SHA-256: \`${process.env.PACKAGE_SHA256.toLowerCase()}\`\n\nFinal publication is pending separate approval and 2FA in npm's Staged Packages page. This workflow does not approve it.\n`;
+          const summary = `Staged **${result.name}@${result.version}** with tag **${process.env.NPM_DIST_TAG}**.\n\nStage ID: \`${result.stageId}\`\n\nSource commit: \`${process.env.SOURCE_COMMIT}\`\n\nTarball SHA-256: \`${process.env.PACKAGE_SHA256.toLowerCase()}\`\n\nFinal publication is pending separate approval and 2FA in npm's Staged Packages page. This workflow does not approve it.\n`;
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
           console.log(`Staged ${result.name}@${result.version}, stage ID ${result.stageId}. Browser approval is still required.`);
           NODE

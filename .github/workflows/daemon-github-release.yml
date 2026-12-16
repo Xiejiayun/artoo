@@ -13,7 +13,7 @@ on:
       version:
         description: Exact new public version
         required: true
-        default: 0.1.0-rc.11
+        default: 1.0.0
         type: string
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$RELEASE_TAG" "$PUBLIC_ASSET_DIRECTORY"/* --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --title "@jiayunxie/artood $PACKAGE_VERSION" --notes-file "$RELEASE_DIRECTORY/notes.md" --prerelease --draft
+            --target "$SOURCE_SHA" --title "@jiayunxie/artood $PACKAGE_VERSION" --notes-file "$RELEASE_DIRECTORY/notes.md" --prerelease="$IS_PRERELEASE" --draft
       - name: Make the complete verified release available to target machines
         run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
       - name: Record published package identity

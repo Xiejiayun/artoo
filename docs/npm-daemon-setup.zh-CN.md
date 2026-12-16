@@ -1,6 +1,6 @@
 # artood 一键接入指南
 
-`0.1.0-rc.11` 提供安装、配对、登记和后台启动的一条命令，并保留受保护的本地团队配置入口。标准安装来源是官方 npm 包 [`@jiayunxie/artood`](https://www.npmjs.com/package/@jiayunxie/artood)。当前分支仅为 Windows x64 构建和验证客户端；不支持 Windows arm64。上线连接入口前，须确认页面指定的精确版本已发布到官方 registry 并通过安装验证；本文本身不表示发布或生产验收已经完成。
+`1.0.0` 提供安装、配对、登记和后台启动的一条命令，并保留受保护的本地团队配置入口。标准安装来源是官方 npm 包 [`@jiayunxie/artood`](https://www.npmjs.com/package/@jiayunxie/artood)。当前分支仅为 Windows x64 构建和验证客户端；不支持 Windows arm64。上线连接入口前，须确认页面指定的精确版本已发布到官方 registry 并通过安装验证；本文本身不表示发布或生产验收已经完成。
 
 ## 从任务到回答（当前源码）
 
@@ -13,7 +13,7 @@
 
 Grok Build 通过 PATH 或 `%USERPROFILE%\.grok\bin\grok.exe` 发现，需要支持非交互式文件提示和流式 JSON。只读模式只开放文件读取、搜索和目录列表；读写模式额外开放编辑和写入。不开放 Shell 或 MCP，不要指派需要执行测试命令的任务。直接从源码以环境变量启动时，可设置 `ARTOO_RUNTIMES=codex,agy,grok`，用 `ARTOO_GROK_BINARY` 指定本机绝对路径；一键接入使用自动探测。
 
-包含 Grok 适配器的目标版本为 `0.1.0-rc.11`。先发布并验证该版本的 npm 包，再部署配套的 Server 和 Web，最后升级本机 daemon。
+包含 Grok 适配器的正式版目标为 `1.0.0`。先发布 npm 包，确认 `latest` 指向该版本并验证 Windows 安装，再部署配套的 Server 和 Web，最后升级本机 daemon。
 
 ## 从 Web 连接电脑
 
@@ -24,7 +24,7 @@ Grok Build 通过 PATH 或 `%USERPROFILE%\.grok\bin\grok.exe` 发现，需要支
 在 Windows PowerShell 中运行以下命令，先安装 Node.js 24+ 和 npm 11+：
 
 ```powershell
-npx -y @jiayunxie/artood@0.1.0-rc.11 connect --server https://artoo.example.com --code XXXX-XXXX
+npx -y @jiayunxie/artood@1.0.0 connect --server https://artoo.example.com --code XXXX-XXXX
 ```
 
 请复制 Web 生成的实际地址和配对码。`npx -y` 从 npm 安装指定版本并运行 `connect`，不需要仓库或 .NET。本机网络或组织 npm feed 无法访问官方包，只能说明本机的访问限制；不要据此把所有用户的安装入口改成 GitHub tarball 或下载脚本。先检查本机 npm registry 设置及网络权限，保持 TLS 校验开启。
@@ -34,7 +34,7 @@ npx -y @jiayunxie/artood@0.1.0-rc.11 connect --server https://artoo.example.com 
 经常管理节点时，可选择一次全局安装，之后直接使用 `artood`：
 
 ```powershell
-npm install --global @jiayunxie/artood@0.1.0-rc.11
+npm install --global @jiayunxie/artood@1.0.0
 artood connect --server https://artoo.example.com --code XXXX-XXXX
 ```
 
