@@ -97,6 +97,7 @@ import { schedulerRunRegistrationSchema, schedulerRunResponseCommandSchema } fro
 import { schedulerClaimRegistrationSchema, schedulerClaimResponseCommandSchema } from "./scheduler-claim.js";
 import { dependencyInputsRegistrationSchema, dependencyInputsSessionCommandSchema } from "./dependency-inputs.js";
 import { cliDiscoveryRefreshCommandSchema, cliVerifyConnectionCommandSchema } from "./cli-discovery.js";
+import { skillInstallCommandSchema } from "./skill-install.js";
 import {
   applicationPublicationStartCommandSchema,
   applicationPublicationStopCommandSchema,
@@ -161,6 +162,10 @@ const sessionIdentifier = z.string().min(1).max(128);
 export const nodeHelloSchema = z
   .object({
     kind: z.literal("node.hello"),
+    skill_install: z
+      .object({ version: z.literal(1), enabled: z.boolean() })
+      .strict()
+      .optional(),
     node_id: z.string().min(1),
     protocol_version: z.string().min(1),
     artood_version: z.string().min(1),
@@ -528,6 +533,7 @@ export const productReleaseHealthAckCommandSchema = z.object({
 // Name each existing option so declaration emit preserves exact types without expanding the entire graph.
 type CommandSchemaOptions = [
   typeof cliDiscoveryRefreshCommandSchema,
+  typeof skillInstallCommandSchema,
   typeof cliVerifyConnectionCommandSchema,
   typeof dependencyInputsSessionCommandSchema,
   typeof schedulerClaimResponseCommandSchema,
@@ -617,6 +623,7 @@ type CommandSchemaOptions = [
 /** All Server -> Node commands, discriminated on `type`. */
 export const commandSchema: z.ZodDiscriminatedUnion<CommandSchemaOptions, "type"> = z.discriminatedUnion("type", [
   cliDiscoveryRefreshCommandSchema,
+  skillInstallCommandSchema,
   cliVerifyConnectionCommandSchema,
   dependencyInputsSessionCommandSchema,
   schedulerClaimResponseCommandSchema,

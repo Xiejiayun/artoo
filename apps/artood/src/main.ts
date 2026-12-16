@@ -26,6 +26,7 @@ import { createSingleTurnRuntimeController } from "./cli-verification.js";
 import { runtimeAvailable } from "./cli-resolver.js";
 import { createRegistryHeartbeat, createSystemResourceSampler } from "./heartbeat.js";
 import { createNativeSkillSampler } from "./native-skills.js";
+import { createNativeSkillInstaller } from "./skill-installer.js";
 import { createArtoodNode, type ArtoodNode, type ArtoodNodeOptions } from "./node-runner.js";
 import {
   agyRuntime,
@@ -124,6 +125,7 @@ export interface ArtoodConfig {
   runtimes: string[];
   allowedRoots: string[];
   trustedExecution?: boolean;
+  allowSkillInstall?: boolean;
   worktreeBaseRepo?: string;
   /** Heartbeat interval override (ms); omitted = createArtoodNode's 10s default. */
   heartbeatIntervalMs?: number;
@@ -462,6 +464,7 @@ function configFromEnv(
     runtimes: runtimes[0] === "none" ? [] : runtimes.length > 0 ? runtimes : ["codex", "claude-code"],
     allowedRoots,
     trustedExecution: env.ARTOO_TRUSTED_EXECUTION === "1",
+    ...(env.ARTOO_ALLOW_SKILL_INSTALL === "1" ? { allowSkillInstall: true } : {}),
     codex: codexSettingsFromEnv(env),
     ...(claude ? { claude } : {}),
     ...(copilot ? { copilot } : {}),
@@ -604,6 +607,16 @@ export function createNodeFromConfig(
     enabledRuntimes: singleTurnRuntime.enabledRuntimes,
   });
   singleTurnRuntime.bindAdapter(acpSingleTurnAdapter);
+  const nativeSkills = createNativeSkillSampler({ workspaceRoots: config.allowedRoots });
+  const skillInstaller =
+    config.allowSkillInstall === true && !binding && !config.productSourceConfigFile
+      ? createNativeSkillInstaller({
+          nodeId: config.nodeId,
+          available: (runtime) =>
+            config.runtimes.includes(runtime) && runtimeAvailable(runtime, binaryOverrides[runtime]),
+          invalidate: nativeSkills.invalidate,
+        })
+      : undefined;
   const common = {
     url: config.url,
     hello: helloFor(config),
@@ -612,7 +625,7 @@ export function createNodeFromConfig(
       nodeId: config.nodeId,
       registry,
       resources: createSystemResourceSampler({ workspaceRoots: config.allowedRoots }),
-      nativeSkillsForRuntime: createNativeSkillSampler({ workspaceRoots: config.allowedRoots }),
+      nativeSkillsForRuntime: nativeSkills,
       cliDiscovery: () => singleTurnRuntime.snapshot(),
       statusForRuntime: (runtime) => {
         const binaryPath = isWorkspaceCapableCliId(runtime) ? binaryOverrides[runtime] : undefined;
@@ -655,7 +668,7 @@ export function createNodeFromConfig(
         ...(config.scheduler ? { scheduler: true } : {}),
         ...(config.ownedResultProfilesFile ? { ownedResultProfilesFile: config.ownedResultProfilesFile } : {}),
       })
-    : createArtoodNode({ ...common, singleTurnRuntime, acknowledgeRunEvents: true });
+    : createArtoodNode({ ...common, singleTurnRuntime, skillInstaller, acknowledgeRunEvents: true });
 }
 
 /** Load config, connect, and start dispatching. Connects the real WebSocket. */

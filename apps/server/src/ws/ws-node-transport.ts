@@ -38,6 +38,7 @@ import {
 } from "@artoo/protocol";
 import {
   cliDiscoverySnapshotMessageSchema,
+  skillInstallResultSchema,
   cliVerifyResultMessageSchema,
   commandAckSchema,
   schedulerStartProposalRequestSchema,
@@ -263,6 +264,8 @@ export function parseNodeToServer(data: unknown): NodeToServerMessage | null {
       return ok(productReleaseHealthMessageSchema.safeParse(raw));
     case "cli.discovery.snapshot.v1":
       return ok(cliDiscoverySnapshotMessageSchema.safeParse(raw));
+    case "skill.install.result.v1":
+      return ok(skillInstallResultSchema.safeParse(raw));
     case "cli.verify.result.v1":
       return ok(cliVerifyResultMessageSchema.safeParse(raw));
     default:

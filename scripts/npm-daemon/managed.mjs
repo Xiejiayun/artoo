@@ -166,6 +166,7 @@ export async function startManaged({ directory, packageDirectory, env = process.
     Object.entries(env).filter(([key]) => !/^ARTOO_/i.test(key) && !/^(?:NODE_OPTIONS|NODE_PATH)$/i.test(key)),
   );
   childEnv.ARTOO_HOME = directory;
+  if (env.ARTOO_ALLOW_SKILL_INSTALL === "1") childEnv.ARTOO_ALLOW_SKILL_INSTALL = "1";
   const logPath = join(directory, "daemon.log");
   rotateDaemonLog(logPath);
   const log = openSync(logPath, "a", 0o600);

@@ -1,6 +1,6 @@
 # artood 一键接入指南
 
-`1.0.0` 提供安装、配对、登记和后台启动的一条命令，并保留受保护的本地团队配置入口。标准安装来源是官方 npm 包 [`@jiayunxie/artood`](https://www.npmjs.com/package/@jiayunxie/artood)。当前分支仅为 Windows x64 构建和验证客户端；不支持 Windows arm64。上线连接入口前，须确认页面指定的精确版本已发布到官方 registry 并通过安装验证；本文本身不表示发布或生产验收已经完成。
+`1.1.0` 提供安装、配对、登记和后台启动的一条命令，并保留受保护的本地团队配置入口。标准安装来源是官方 npm 包 [`@jiayunxie/artood`](https://www.npmjs.com/package/@jiayunxie/artood)。当前分支仅为 Windows x64 构建和验证客户端；不支持 Windows arm64。上线连接入口前，须确认页面指定的精确版本已发布到官方 registry 并通过安装验证；本文本身不表示发布或生产验收已经完成。
 
 ## 从任务到回答（当前源码）
 
@@ -13,7 +13,7 @@
 
 Grok Build 通过 PATH 或 `%USERPROFILE%\.grok\bin\grok.exe` 发现，需要支持非交互式文件提示和流式 JSON。只读模式只开放文件读取、搜索和目录列表；读写模式额外开放编辑和写入。不开放 Shell 或 MCP，不要指派需要执行测试命令的任务。直接从源码以环境变量启动时，可设置 `ARTOO_RUNTIMES=codex,agy,grok`，用 `ARTOO_GROK_BINARY` 指定本机绝对路径；一键接入使用自动探测。
 
-包含 Grok 适配器的正式版目标为 `1.0.0`。先发布 npm 包，确认 `latest` 指向该版本并验证 Windows 安装，再部署配套的 Server 和 Web，最后升级本机 daemon。
+支持按机器安装原生技能的正式版目标为 `1.1.0`。先发布 npm 包，确认 `latest` 指向该版本并验证 Windows 安装，再部署配套的 Server 和 Web，最后升级本机 daemon。
 
 ## 从 Web 连接电脑
 
@@ -24,7 +24,7 @@ Grok Build 通过 PATH 或 `%USERPROFILE%\.grok\bin\grok.exe` 发现，需要支
 在 Windows PowerShell 中运行以下命令，先安装 Node.js 24+ 和 npm 11+：
 
 ```powershell
-npx -y @jiayunxie/artood@1.0.0 connect --server https://artoo.example.com --code XXXX-XXXX
+npx -y @jiayunxie/artood@1.1.0 connect --server https://artoo.example.com --code XXXX-XXXX
 ```
 
 请复制 Web 生成的实际地址和配对码。`npx -y` 从 npm 安装指定版本并运行 `connect`，不需要仓库或 .NET。本机网络或组织 npm feed 无法访问官方包，只能说明本机的访问限制；不要据此把所有用户的安装入口改成 GitHub tarball 或下载脚本。先检查本机 npm registry 设置及网络权限，保持 TLS 校验开启。
@@ -34,7 +34,7 @@ npx -y @jiayunxie/artood@1.0.0 connect --server https://artoo.example.com --code
 经常管理节点时，可选择一次全局安装，之后直接使用 `artood`：
 
 ```powershell
-npm install --global @jiayunxie/artood@1.0.0
+npm install --global @jiayunxie/artood@1.1.0
 artood connect --server https://artoo.example.com --code XXXX-XXXX
 ```
 
@@ -57,6 +57,21 @@ Windows：
 当前实现不注册系统服务、计划任务或登录自启；重启电脑后再次运行 `start`。`npx` 不会创建全局 PATH 命令，请使用终端打印的完整 launcher 路径。已全局安装同一版本时，可直接运行 `artood status`、`artood stop` 和 `artood start`。
 
 Windows 使用 DPAPI CurrentUser 加密凭据，并限制目录 ACL。受管理的 daemon 不把长期 node token 放进命令行或模型子进程继承的环境变量。不要把状态目录发给别人、提交到 Git 或复制到另一台电脑。高级隔离配置可使用绝对路径 `ARTOO_HOME`。
+
+## 允许原生 Skill 安装（可选，默认关闭）
+
+仅在正式版通过发布验证后使用以下命令。每台目标机器要由本地 Windows 用户主动开启一次；Web 无法替用户开通。先确认没有运行中的任务，再停止原 daemon，用新版启动。已保存的配对无需重新登记。不要只运行旧版保留目录里的 `start` 来升级。
+
+```powershell
+& "$env:USERPROFILE\.artoo\daemon\artood.cmd" stop
+$env:ARTOO_ALLOW_SKILL_INSTALL = '1'
+npx -y @jiayunxie/artood@1.1.0 start
+Remove-Item Env:ARTOO_ALLOW_SKILL_INSTALL
+```
+
+该变量仅对本次启动有效，不写进配对文件，也不传给模型子进程。普通后台和 `start --foreground` 均支持。重启后如需继续接收安装，再次显式设置；关闭时停止进程、不设置该变量重新启动。关闭不会删除之前安装的文件。启用了 managed journal 或受保护产品源的执行节点不接受此安装通道。
+
+在 **Skills → Online catalog** 中搜索，核对来源、提交号、说明及所有附带文件后，选择 Codex 或 Claude Code、单机或 **All eligible**，勾选信任确认并提交。只写该 daemon 用户的运行时目录；离线机器排队最多 24 小时。到 **Install history** 查看逐机结果。管理员不能覆盖本地不同内容，也不能通过此功能执行下载的脚本。第三方指令可能影响后续项目，请按 [技能管理说明](skills-discovery.md) 复核、取消排队或处理冲突。
 
 ## 已有手动 daemon 的迁移
 

@@ -33,6 +33,7 @@ import { createSchedulerStartServerChannel } from "./scheduler-start-channel.js"
 import { createSchedulerLeaseServerChannel } from "./scheduler-lease-channel.js";
 import { createSchedulerRunServerChannel } from "./scheduler-run-channel.js";
 import { createSchedulerClaimServerChannel } from "./scheduler-claim-channel.js";
+import { createSkillInstallChannel } from "./skill-install-channel.js";
 
 /** Authenticated identity of a `/api/v1/node` connection (#28 slice 3a). */
 type NodeAuth = { mode: "dev" } | { mode: "device"; deviceId: string; computerId: string; tokenLookup: string };
@@ -247,6 +248,14 @@ export function registerNodeWsRoute(
           paths: Object.freeze([...message.workspace_roots.paths]),
         });
       binding.disconnect = () => close(1008, "computer deleted");
+      if (auth?.mode === "device") {
+        binding.skillInstall = createSkillInstallChannel(ctx, auth, {
+          enabled: gated ? undefined : message.skill_install?.enabled,
+          current: () => !terminated && registered && registry.get(computerId) === binding && raw.readyState === 1,
+          transport,
+          onFailure: () => app.log.warn({ computerId }, "Skill dispatch or receipt failed; retry on heartbeat"),
+        });
+      }
     }
     async function initializeManaged(message: NodeHello): Promise<void> {
       const request = message.managed_receipts!;
@@ -573,12 +582,17 @@ export function registerNodeWsRoute(
         void schedulerStart(message);
         return;
       }
+      if (message.kind === "skill.install.result.v1") {
+        if (registered && registry.get(nodeId!) === binding) binding?.skillInstall?.receive(message);
+        return;
+      }
       if (message.kind === "node.heartbeat") {
         if (!registered || registry.get(nodeId!) !== binding) {
           close(1008, "heartbeat from replaced node session");
           return;
         }
         if (message.cli_discovery !== undefined) binding?.setCliDiscovery?.(message.cli_discovery);
+        if (message.node_id === nodeId) binding?.skillInstall?.heartbeat(message.runtimes);
         void touchHeartbeat(ctx, nodeId!);
         void recordHeartbeatRuntimes(ctx, nodeId!, message.runtimes).catch(() => {});
         if (currentAuth.mode === "device") void recordDeviceActivity(ctx, currentAuth.deviceId, "node").catch(() => {});

@@ -46,6 +46,7 @@ export * from "./schema/deployment-gate.js";
 export * from "./schema/task-agent-review.js";
 
 export * from "./schema/execution.js";
+export * from "./schema/skill-rollouts.js";
 
 // ------------------------------------------------------------------ devices ---
 // A device (#28 v2-C) is one client install — a control surface plus, on

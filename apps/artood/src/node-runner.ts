@@ -58,6 +58,7 @@ import {
   SINGLE_TURN_TEXT_RUNTIME_FEATURE_V1,
 } from "@artoo/domain";
 import type { SingleTurnRuntimeController } from "./cli-verification.js";
+import type { NativeSkillInstaller } from "./skill-installer.js";
 import {
   prepareApplicationPublicationProfile,
   readApplicationPublicationProfile,
@@ -110,6 +111,7 @@ export interface ArtoodNodeOptions {
   }[];
   /** Controlled single-turn CLI discovery/verification/isolation controller. */
   singleTurnRuntime?: SingleTurnRuntimeController;
+  skillInstaller?: NativeSkillInstaller;
 }
 
 export interface ArtoodNode {
@@ -173,6 +175,7 @@ export function createArtoodNode(options: ArtoodNodeOptions): ArtoodNode {
     });
   });
   const hello: NodeHello = structuredClone(options.hello);
+  hello.skill_install = Object.freeze({ version: 1, enabled: !!options.skillInstaller });
   hello.dependency_inputs = Object.freeze({ version: 1 });
   // Discovery is derived only from this worker's validated local configuration.
   // Inherited caller advertisements must not invent a capability or scope.
@@ -498,7 +501,8 @@ export function createArtoodNode(options: ArtoodNodeOptions): ArtoodNode {
           },
           verificationProfiles,
           releaseProfiles,
-          ...(options.singleTurnRuntime
+          skillInstaller: options.skillInstaller,
+          ...(options.singleTurnRuntime || options.skillInstaller
             ? {
                 singleTurnRuntime: options.singleTurnRuntime,
                 emitHeartbeat: heartbeat

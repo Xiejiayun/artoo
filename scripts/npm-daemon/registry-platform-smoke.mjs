@@ -10,7 +10,7 @@ import { publicationChannel } from "../azure-release/daemon-publication.mjs";
 import { packageSmoke } from "./package-smoke.mjs";
 
 export const releaseName = "@jiayunxie/artood",
-  releaseVersion = "1.0.0";
+  releaseVersion = "1.1.0";
 export const registry = "https://registry.npmjs.org/";
 export const packageUrl = `${registry}@jiayunxie%2fartood`;
 export const metadataUrl = `${packageUrl}/${releaseVersion}`;

@@ -824,11 +824,36 @@ describe("createArtoodNode (WS + ProcessAdapter end-to-end)", () => {
     expect(fakeClientSockets).toHaveLength(1);
     fakeClientSockets[0]?.open();
     await started;
-    expect(fakeClientSockets[0]?.sent[0]).toBe(JSON.stringify({ ...hello, dependency_inputs: { version: 1 } }));
+    expect(fakeClientSockets[0]?.sent[0]).toBe(
+      JSON.stringify({ ...hello, skill_install: { version: 1, enabled: false }, dependency_inputs: { version: 1 } }),
+    );
     expect(hello).toEqual(suppliedHello);
 
     await node.stop();
   });
+
+  it.each([false, true])(
+    "derives skill installation from the local installer, not a supplied advertisement (%s)",
+    async (enabled) => {
+      const supplied: NodeHello = { ...hello, skill_install: { version: 1, enabled: !enabled } };
+      const node = createArtoodNode({
+        url: "ws://example.invalid/api/v1/node?token=dev",
+        hello: supplied,
+        adapter: idleAdapter,
+        skillInstaller: enabled ? async () => "installed" : undefined,
+        WebSocketImpl: FakeClientWebSocket as unknown as typeof WebSocket,
+      });
+      try {
+        const started = node.start();
+        fakeClientSockets[0]!.open();
+        await started;
+        expect(JSON.parse(fakeClientSockets[0]!.sent[0]!).skill_install).toEqual({ version: 1, enabled });
+        expect(supplied.skill_install).toEqual({ version: 1, enabled: !enabled });
+      } finally {
+        await node.stop();
+      }
+    },
+  );
 
   it("runs the full node loop: hello -> run.start -> process adapter -> run.event -> completed", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "artoo-node-"));

@@ -445,7 +445,7 @@ export function buildApp(ctx: ServerContext, options: BuildAppOptions = {}): Fas
     return binding.verifyCliConnection(parsed.data);
   });
 
-  registerSkillRoutes(app, ctx);
+  registerSkillRoutes(app, ctx, nodeRegistry);
 
   app.post("/api/v1/runs/:id/cancel", async (req) => {
     const { id } = req.params as { id: string };

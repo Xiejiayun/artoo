@@ -4,3 +4,4 @@ export * from "./in-process-transport.js";
 export * from "./mock-adapter.js";
 export * from "./fake-clock.js";
 export * from "./fixed-idgen.js";
+export * from "./skill-archive.js";

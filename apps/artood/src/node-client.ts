@@ -70,6 +70,7 @@ import {
 } from "@artoo/domain";
 import { assertValidSingleTurnRunStart } from "./acp-single-turn-adapter.js";
 import type { SingleTurnRuntimeController } from "./cli-verification.js";
+import type { NativeSkillInstaller } from "./skill-installer.js";
 import { snapshotOwnedResultRunAdmission } from "./owned-result-admission.js";
 import {
   prepareOwnedResultRun,
@@ -325,6 +326,7 @@ export interface NodeClientOptions {
   sourceCommandDiagnostic?: (value: SourceCommandDiagnostic) => unknown;
   /** Controlled single-turn CLI discovery/verification/isolation controller. */
   singleTurnRuntime?: SingleTurnRuntimeController;
+  skillInstaller?: NativeSkillInstaller;
   /** Optional hook to push an immediate heartbeat when dynamic runtimes change. */
   emitHeartbeat?: () => Promise<void>;
 }
@@ -3751,6 +3753,22 @@ export function createNodeClient(options: NodeClientOptions): NodeClient {
         return onCliDiscoveryRefresh(message);
       case "cli.verify.v1":
         return onCliVerifyConnection(message);
+      case "skill.install.v1": {
+        const { request_id, rollout_id, sha256, runtime } = message.payload;
+        const outcome = options.skillInstaller ? await options.skillInstaller(message) : "not_enabled";
+        await transport.send({
+          kind: "skill.install.result.v1",
+          version: 1,
+          node_id: nodeId,
+          request_id,
+          rollout_id,
+          sha256,
+          runtime,
+          outcome,
+        });
+        if (outcome === "installed" || outcome === "unchanged") await options.emitHeartbeat?.();
+        return;
+      }
       case "product.release.health.ack":
         return; // WebSocket transport owns persisted-event acknowledgements.
       case "node.session.ready":
