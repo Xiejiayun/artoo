@@ -118,6 +118,8 @@ describe("skill inventory and agent associations", () => {
     const [id, body] = propose.mock.calls[0]!;
     expect(id).toBe("goal_skill_delivery");
     expect(body.task_specs).toHaveLength(5);
+    for (const spec of body.task_specs) expect(spec).not.toHaveProperty("development_stage");
+    expect(body.task_specs[0].description).toContain("Requirements:");
     expect(body.task_specs[3].acceptance_criteria).toContain("Tests pass");
     expect(body.task_specs[4].description).toContain("Do not deploy");
   });

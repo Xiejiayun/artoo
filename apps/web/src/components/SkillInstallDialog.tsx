@@ -2,6 +2,7 @@ import type { SkillMachine, SkillPreview, SkillRef, SkillRollout, SkillRuntime }
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { ApiClientError } from "../api/client.js";
 import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
 import { Button, Modal, Select } from "../ui/index.js";
@@ -69,6 +70,7 @@ function Review({ preview, selection: { retry }, scope, close, submitted }: Dial
   const install = useMutation({
     mutationFn: () =>
       api.installOnlineSkill({ version: 1, runtime, sha256: preview.sha256, reviewed: true, computer_ids: ids }, key),
+    retry: (count, error) => count < 1 && error instanceof ApiClientError && error.code === "network_error",
     onSuccess: submitted,
   });
   const available = machines.data?.machines ?? [];

@@ -13,7 +13,6 @@ export const softwareStages = [
   {
     label: "Requirements",
     query: "requirements",
-    stage: "research",
     title: "Define scope and acceptance",
     artifact: "requirements",
     description: "Identify users, constraints, non-goals, dependencies and failure cases.",
@@ -22,7 +21,6 @@ export const softwareStages = [
   {
     label: "Design",
     query: "frontend design",
-    stage: "design",
     title: "Review the design and contracts",
     artifact: "design",
     description: "Specify interactions, data contracts, authorization boundaries and migration strategy.",
@@ -31,7 +29,6 @@ export const softwareStages = [
   {
     label: "Implementation",
     query: "react",
-    stage: "implementation",
     title: "Implement and test the change",
     artifact: "patch",
     description: "Implement the approved scope in a reviewable change with tests for important boundaries.",
@@ -40,7 +37,6 @@ export const softwareStages = [
   {
     label: "Validation",
     query: "webapp testing",
-    stage: "validation",
     title: "Verify end-to-end behavior",
     artifact: "test_report",
     description: "Review the diff, run regression and end-to-end checks, and distinguish live evidence from fixtures.",
@@ -49,7 +45,6 @@ export const softwareStages = [
   {
     label: "Deployment",
     query: "deployment",
-    stage: undefined,
     title: "Prepare release and recovery",
     artifact: "release_plan",
     description:
@@ -100,10 +95,9 @@ export function SoftwareDeliveryDialog({
         const hint = choices[stage.label];
         return TaskSpecSchema.parse({
           title: stage.title,
-          development_stage: stage.stage,
-          description: `${objective.trim()}\n${stage.description}${hint ? `\nOptional skill reference: ${hint}. Check local availability and review before use.` : ""}`,
+          description: `${objective.trim()}\n${stage.label}: ${stage.description}${hint ? `\nOptional skill reference: ${hint}. Check local availability and review before use.` : ""}`,
           dependencies: index ? [{ ref: String(index - 1), type: "blocks" }] : [],
-          acceptance_criteria: stage.stage === "validation" ? [stage.criterion, ...criteria] : [stage.criterion],
+          acceptance_criteria: stage.label === "Validation" ? [stage.criterion, ...criteria] : [stage.criterion],
           expected_artifacts: [{ type: stage.artifact, description: stage.criterion }],
         });
       });

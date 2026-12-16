@@ -31,6 +31,8 @@ Migration `0090_skill_rollouts.sql` appends the organization-scoped batch and de
 
 **Plan software delivery** creates a manual Goal and proposes a dependency chain for review. Select a project, give a concrete objective and list observable acceptance checks. Optionally attach references from confirmed installs, by stage. The proposal stores source, skill ID, immutable revision and runtime as advisory text, not third-party instructions or scheduler grants. Verify the chosen agent and machine in Inventory. If the proposal fails after creating a goal, retry in the same dialog or follow the link to that goal. Accepting the plan creates ordinary tasks; the goal and tasks still follow normal authorization, assignment and review.
 
+On the team board, mark the first task ready, assign it, inspect the result and accept or request changes. Each acceptance unlocks the next task. These are human-reviewed phases, not Agent Team `development_stage` requests for protected product verification. The template does not configure a verifier, approve its own results or publish the target product. Five accepted tasks mean the release plan is ready for handoff, not that it has been deployed.
+
 | Stage | Output and gate |
 | --- | --- |
 | Requirements | User journeys, scope, exclusions and measurable acceptance checks. |
@@ -43,7 +45,9 @@ The template is the extension point, not a new execution engine. A future workfl
 
 ### Acceptance
 
-Run `npm run test:e2e --workspace @artoo/web -- skill-hub.spec.ts` for the controlled public-index and archive fixture. The browser, REST requests, database, paired WebSockets, native installation in two isolated temporary homes, offline reconnect, inventory heartbeat, plan review and board are real. Set `ARTOO_LIVE_SKILL_CATALOG=1` for the same test against skills.sh and GitHub (`obra/superpowers`, `writing-plans`). This opt-in run downloads public data but never runs the skill or writes the operator's CLI folders. Neither run is evidence of a live model, signed distribution, or production release.
+On Windows, artifact handoffs require a private NTFS temporary directory outside the workspace. If the system temp directory grants access to other users, point `TEMP`, `TMP` and `TMPDIR` in the test process to a fresh private directory. For a managed daemon, use [`temporary_directory`](npm-daemon-setup.zh-CN.md) instead. Do not relax the snapshot checks or change the system directory's permissions.
+
+Run `npm run test:e2e --workspace @artoo/web -- skill-hub.spec.ts` for the controlled public-index and archive fixture. It drops the first successful rollout response and verifies that the single network retry uses the same key and recovers the same batch. The browser, REST requests, database, paired WebSockets, native installation in two isolated temporary homes, offline reconnect, inventory heartbeat, plan review and board are real. Five controlled subprocesses (not models) on the first paired node produce test reports. The test checks context delivery, artifact bytes and handoffs, dependency gates, explicit reviews, completion after reload and the absence of a product release. Set `ARTOO_LIVE_SKILL_CATALOG=1` to use skills.sh and GitHub (`obra/superpowers`, `writing-plans`) without the simulated network fault. This opt-in run downloads public data but never runs the skill or writes the operator's CLI folders. Neither run is evidence of a live model, signed distribution, or production release.
 
 ## Native inventory
 

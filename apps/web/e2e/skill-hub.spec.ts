@@ -2,6 +2,8 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { createArtifactUploader } from "../../artood/dist/artifact-upload.js";
+import { createProcessAdapter } from "../../artood/dist/process-adapter.js";
 import { createArtoodNode } from "../../artood/dist/node-runner.js";
 import { createNativeSkillInstaller } from "../../artood/dist/skill-installer.js";
 import { createNativeSkillSampler } from "../../artood/dist/native-skills.js";
@@ -25,18 +27,41 @@ async function pair(request: APIRequestContext, name: string) {
   expect(enrollment.ok()).toBe(true);
   const { computer_id: nodeId } = await enrollment.json();
   const home = await mkdtemp(join(await realpath(tmpdir()), "artoo-hub-"));
-  const registry = { resolve: () => undefined, runtimes: () => [{ runtime: "codex", capabilities: [] }] };
+  const url = `ws://127.0.0.1:${process.env.ARTOO_PORT ?? "4010"}/api/v1/node?token=${encodeURIComponent(node_token)}`;
+  const adapter = createProcessAdapter({
+    runtimeId: "mock",
+    allowedRoots: [home],
+    command: [
+      process.execPath,
+      "-e",
+      `const fs = require('node:fs');
+      const title = fs.readFileSync('context_pack.md', 'utf8').split('\\n').find(line => line.startsWith('title: '));
+      fs.writeFileSync('handoff.txt', 'Controlled handoff: ' + title);`,
+    ],
+    artifacts: [{ type: "report", path: "handoff.txt" }],
+  });
+  const registry = {
+    resolve: (runtime: string) => (runtime === "mock" ? adapter : undefined),
+    runtimes: () => [
+      { runtime: "codex", capabilities: [] },
+      { runtime: "mock", capabilities: ["code.modify"] },
+    ],
+  };
   const sampler = createNativeSkillSampler({ env: {}, home, workspaceRoots: [home] });
   const node = createArtoodNode({
-    url: `ws://127.0.0.1:${process.env.ARTOO_PORT ?? "4010"}/api/v1/node?token=${encodeURIComponent(node_token)}`,
+    url,
+    uploadArtifact: createArtifactUploader(url, nodeId),
+    acknowledgeRunEvents: true,
     hello: {
       kind: "node.hello",
       node_id: nodeId,
       protocol_version: "2026-06-11",
       artood_version: "fixture",
       machine: { hostname: name, os: platform, arch: "x64" },
+      workspace_roots: { version: 1, paths: [home] },
     },
     registry,
+    workspace: { allowedRoots: [home] },
     heartbeat: createRegistryHeartbeat({ nodeId, registry, nativeSkillsForRuntime: sampler }),
     heartbeatIntervalMs: 1200,
     skillInstaller: createNativeSkillInstaller({
@@ -63,7 +88,7 @@ async function pair(request: APIRequestContext, name: string) {
   };
 }
 
-test(`skill catalog (${live ? "live public source" : "controlled source"}) → paired machines → software delivery plan`, async ({
+test(`skill catalog (${live ? "live public source" : "controlled source"}) → paired machines → five reviewed mock runs`, async ({
   page,
   request,
 }, testInfo) => {
@@ -115,12 +140,30 @@ test(`skill catalog (${live ? "live public source" : "controlled source"}) → p
     await expect(install).toBeDisabled();
     await dialog.getByLabel(/I reviewed this source/).check();
     await page.screenshot({ path: testInfo.outputPath("review.png") });
+    const keys: string[] = [];
+    const batches: string[] = [];
+    if (!live)
+      await page.route("**/api/v1/skills/rollouts", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        keys.push(route.request().headers()["idempotency-key"]!);
+        const response = await route.fetch();
+        expect(response.status()).toBe(202);
+        batches.push((await response.json()).rollout_id);
+        if (batches.length === 1) await route.abort("failed");
+        else await route.fulfill({ response });
+      });
     await install.click();
     const history = page
       .getByRole("article", { name: skillId, exact: true })
       .filter({ hasText: "Review desktop" })
       .first();
     await expect(history).toContainText("1 / 2 confirmed");
+    if (!live) {
+      expect(keys[0]).toBeTruthy();
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(batches[0]).toBeTruthy();
+      expect(batches).toEqual([batches[0], batches[0]]);
+    }
     await expect(history).toContainText("Queued");
     await page.reload();
     await expect(history).toContainText("1 / 2 confirmed");
@@ -135,14 +178,16 @@ test(`skill catalog (${live ? "live public source" : "controlled source"}) → p
       await expect
         .poll(
           async () =>
-            (await (await request.get(`/api/v1/computers/${machine.nodeId}/runtimes`)).json()).runtimes[0]
-              ?.native_skills?.skills[0]?.name,
+            (await (await request.get(`/api/v1/computers/${machine.nodeId}/runtimes`)).json()).runtimes.find(
+              (item: { runtime: string }) => item.runtime === "codex",
+            )?.native_skills?.skills[0]?.name,
         )
         .toBe(skillId);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("button", { name: "Plan software delivery" }).click();
     const plan = page.getByRole("dialog", { name: "Plan software delivery" });
+    await plan.getByLabel("Project", { exact: true }).selectOption("proj_artoo");
     await plan.getByLabel("Delivery objective").fill(`Deliver a searchable changelog ${Date.now()}`);
     await plan.getByLabel("Acceptance checks").fill("A keyword filters versions\nReset restores the full list");
     await expect(plan.getByLabel("4. Validation")).toBeEnabled();
@@ -155,11 +200,48 @@ test(`skill catalog (${live ? "live public source" : "controlled source"}) → p
     expect(proposal.task_specs).toHaveLength(5);
     expect(proposal.task_specs[3].description).toContain(`${source}/${skillId}@`);
     expect(proposal.task_specs[4].dependencies).toEqual([{ ref: "3", type: "blocks" }]);
+    const accepted = page.waitForResponse(
+      (response) => response.url().endsWith(`/plans/${proposal.id}/accept`) && response.request().method() === "POST",
+    );
     await page.getByRole("button", { name: "Accept plan and create tasks" }).click();
+    const taskIds: string[] = (await (await accepted).json()).task_ids;
+    expect(taskIds).toHaveLength(5);
     await expect(page.getByRole("region", { name: "Current goal progress" })).toContainText("0 / 5 done");
     await page.getByRole("link", { name: "Team board ↗" }).first().click();
     await expect(page.getByLabel("Goal scope")).toHaveValue(goalId!);
     await expect(page.getByRole("button", { name: /Define scope and acceptance/ })).toBeVisible();
+    const post = async (path: string, data: object = {}) => {
+      const response = await request.post(`/api/v1${path}`, { data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const { agent_instance } = await post(`/computers/${first.nodeId}/instances`, {
+      runtime: "mock",
+      workspace_root: first.home,
+      project_id: "proj_artoo",
+      display_name: "Controlled delivery fixture",
+    });
+    expect((await request.post(`/api/v1/tasks/${taskIds[4]}/ready`)).status()).toBe(409);
+    await post(`/tasks/${taskIds[0]}/ready`);
+    for (const [index, id] of taskIds.entries()) {
+      const task = `/tasks/${id}`;
+      const { run } = await post(`${task}/assign`, { mode: "manual", agent_instance_id: agent_instance.id });
+      expect(run.computer_id).toBe(first.nodeId);
+      await expect.poll(async () => (await (await request.get(`/api/v1${task}`)).json()).task.status).toBe("review");
+      const context = await readFile(join(first.home, "context_pack.md"), "utf8");
+      expect(context).toContain(proposal.task_specs[index].description);
+      if (index > 0) expect(context).toContain("Node-verified dependency artifact inputs");
+      const snapshot = await (await request.get(`/api/v1${task}`)).json();
+      expect(snapshot.artifacts).toHaveLength(1);
+      const artifact = await request.get(`/api/v1/artifacts/${snapshot.artifacts[0].id}/content`);
+      expect(await artifact.text()).toBe(`Controlled handoff: title: ${proposal.task_specs[index].title}`);
+      expect((await post(`${task}/review`, { outcome: "accepted" })).task.status).toBe("done");
+    }
+    await page.goto(`/goals?goal=${goalId}&project=proj_artoo`);
+    await expect(page.getByRole("region", { name: "Current goal progress" })).toContainText("5 / 5 done");
+    expect((await (await request.get(`/api/v1/goals/${goalId}`)).json()).goal.status).toBe("completed");
+    expect((await (await request.get(`/api/v1/goals/${goalId}/release`)).json()).release).toBeNull();
+    await page.screenshot({ path: testInfo.outputPath("reviewed-mock-delivery.png") });
   } finally {
     await Promise.all(machines.map((machine) => machine.close()));
   }
