@@ -53,9 +53,12 @@ async function pair(request: APIRequestContext, name: string) {
     home,
     async close() {
       await node.stop();
-      const revoked = await request.post(`/api/v1/devices/${device.id}/revoke`, { data: {} });
-      expect(revoked.ok()).toBe(true);
-      await rm(home, { recursive: true, force: true });
+      try {
+        const revoked = await request.post(`/api/v1/devices/${device.id}/revoke`, { data: {} });
+        expect(revoked.ok()).toBe(true);
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
     },
   };
 }
@@ -102,9 +105,12 @@ test(`skill catalog (${live ? "live public source" : "controlled source"}) → p
     await dialog.getByRole("button", { name: /All eligible/ }).click();
     await expect(dialog.getByLabel(/Build laptop/)).toBeChecked();
     await expect(dialog.getByLabel(/Review desktop/)).toBeChecked();
-    for (const extra of await dialog.locator(".skill-machines input:checked").all()) {
-      if (!/Build laptop|Review desktop/.test(await extra.locator("..").innerText())) await extra.uncheck();
+    for (const row of await dialog.locator(".skill-machines label").all()) {
+      const id = await row.getAttribute("title");
+      const checkbox = row.getByRole("checkbox");
+      if (id !== first.nodeId && id !== second.nodeId && (await checkbox.isChecked())) await checkbox.uncheck();
     }
+    await expect(dialog.locator(".skill-machines input:checked")).toHaveCount(2);
     const install = dialog.getByRole("button", { name: "Install on 2 machines" });
     await expect(install).toBeDisabled();
     await dialog.getByLabel(/I reviewed this source/).check();
@@ -155,6 +161,6 @@ test(`skill catalog (${live ? "live public source" : "controlled source"}) → p
     await expect(page.getByLabel("Goal scope")).toHaveValue(goalId!);
     await expect(page.getByRole("button", { name: /Define scope and acceptance/ })).toBeVisible();
   } finally {
-    for (const machine of machines) await machine.close();
+    await Promise.all(machines.map((machine) => machine.close()));
   }
 });
