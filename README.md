@@ -12,6 +12,10 @@ each CLI locally; the portal does not need the CLI's credentials. See the
 [Windows setup guide](docs/npm-daemon-setup.zh-CN.md) for pairing and provider
 configuration.
 
+Use **Skills → Online catalog** to search public skills, review a pinned
+revision and install it on one or more opted-in machines. [Skill management](docs/skills-discovery.md)
+explains offline delivery, receipts and the reviewable software delivery plan.
+
 ## Status
 
 This repository includes the Web + Windows trusted-team preview.

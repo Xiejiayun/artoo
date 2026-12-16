@@ -69,9 +69,9 @@ test("Web onboarding pins the same daemon version as Windows registry verificati
   assert.equal(connectVersion(dialog), releaseVersion);
 });
 
-test("published verification pins 1.0.0 and rejects package overrides, unpinned sources and unsupported hosts", () => {
+test("published verification pins 1.1.0 and rejects package overrides, unpinned sources and unsupported hosts", () => {
   assert.equal(releaseName, "@jiayunxie/artood");
-  assert.equal(releaseVersion, "1.0.0");
+  assert.equal(releaseVersion, "1.1.0");
   assert.equal(parseRegistryArguments(args).sourceCommit, source);
   for (const extra of [
     ["--version", "latest"],
