@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { verifyCandidate, renderInstaller } from "./daemon-publication.mjs";
+import { publicationChannel, verifyCandidate, renderInstaller } from "./daemon-publication.mjs";
 
 const bytes = Buffer.from("exact immutable package bytes");
 const source = "a".repeat(40),
@@ -37,6 +37,13 @@ function fixture() {
     summary: { ...identity, status: "passed", platforms: identity.requiredPlatforms },
   };
 }
+
+test("stable daemon releases use latest and prereleases stay on next", () => {
+  assert.deepEqual(publicationChannel("1.0.0"), { prerelease: false, distTag: "latest" });
+  assert.deepEqual(publicationChannel("1.0.1-rc.1"), { prerelease: true, distTag: "next" });
+  assert.throws(() => publicationChannel("latest"));
+  assert.throws(() => publicationChannel("1.0.0-"));
+});
 
 test("publication binds exact bytes, source, run attempt and all required platform reports", () => {
   assert.equal(verifyCandidate(fixture()).size, bytes.length);

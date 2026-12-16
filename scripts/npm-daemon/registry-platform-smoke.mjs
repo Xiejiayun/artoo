@@ -6,12 +6,14 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { publicationChannel } from "../azure-release/daemon-publication.mjs";
 import { packageSmoke } from "./package-smoke.mjs";
 
 export const releaseName = "@jiayunxie/artood",
-  releaseVersion = "0.1.0-rc.11";
+  releaseVersion = "1.0.0";
 export const registry = "https://registry.npmjs.org/";
-export const metadataUrl = `${registry}@jiayunxie%2fartood/${releaseVersion}`;
+export const packageUrl = `${registry}@jiayunxie%2fartood`;
+export const metadataUrl = `${packageUrl}/${releaseVersion}`;
 export const tarballUrl = `${registry}@jiayunxie/artood/-/artood-${releaseVersion}.tgz`;
 const platforms = ["win32-x64"];
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -58,6 +60,12 @@ export async function fetchPinnedRelease(options, request = fetch) {
   assert.equal(published.version, releaseVersion);
   assert.equal(published.dist?.tarball, tarballUrl, "Unexpected registry tarball URL");
   assert.equal(published.dist?.integrity, options.integrity, "Published SHA-512 differs from validated candidate");
+  const { distTag } = publicationChannel(releaseVersion);
+  const tagsResponse = await request(packageUrl, { redirect: "error", signal: AbortSignal.timeout(30_000) });
+  assert.equal(tagsResponse.status, 200, "Official npm dist-tags are unavailable");
+  const packument = await tagsResponse.json();
+  assert.equal(packument.name, releaseName);
+  assert.equal(packument["dist-tags"]?.[distTag], releaseVersion, `npm ${distTag} does not point to the release`);
   const response = await request(tarballUrl, { redirect: "error", signal: AbortSignal.timeout(60_000) });
   assert.equal(response.status, 200, "Published tarball is unavailable");
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -76,6 +84,7 @@ export async function fetchPinnedRelease(options, request = fetch) {
       tarballUrl,
       name: releaseName,
       version: releaseVersion,
+      distTag,
       sha256: options.sha256,
       integrity: options.integrity,
       bytes: bytes.length,

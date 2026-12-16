@@ -8,6 +8,12 @@ import { command } from "./support.mjs";
 
 const required = ["win32-x64"];
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+export function publicationChannel(version) {
+  assert.match(version, versionPattern);
+  const prerelease = version.includes("-");
+  return { prerelease, distTag: prerelease ? "next" : "latest" };
+}
+
 export function verifyCandidate({ metadata, summary, bytes, source, version, runId, runAttempt }) {
   assert.match(version, versionPattern);
   assert.match(source, /^[a-f0-9]{40}$/);
@@ -58,7 +64,7 @@ async function main(mode) {
     repository = env.GITHUB_REPOSITORY;
   assert.equal(env.GITHUB_REF, "refs/heads/main");
   assert.equal(source, env.GITHUB_SHA);
-  assert.match(version, versionPattern);
+  const channel = publicationChannel(version);
   assert.match(env.CANDIDATE_RUN_ID, /^\d+$/);
   const root = resolve(env.RELEASE_DIRECTORY);
   if (mode === "finalize") {
@@ -166,7 +172,7 @@ async function main(mode) {
     );
     appendFileSync(
       env.GITHUB_ENV,
-      `RELEASE_TAG=artood-v${version}\nPUBLIC_ASSET_DIRECTORY=${output}\nPACKAGE_SHA256=${candidate.hash}\n`,
+      `RELEASE_TAG=artood-v${version}\nIS_PRERELEASE=${channel.prerelease}\nPUBLIC_ASSET_DIRECTORY=${output}\nPACKAGE_SHA256=${candidate.hash}\n`,
     );
     console.log(`Verified ${metadata.name}@${version}; installers pin ${candidate.hash} (${candidate.size} bytes).`);
   }
