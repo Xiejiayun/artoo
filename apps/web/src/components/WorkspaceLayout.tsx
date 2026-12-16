@@ -6,17 +6,25 @@ import { Icon, ListTodo } from "../ui/Icon.js";
 import { LeftRail } from "./LeftRail.js";
 import { TaskDetailPanel } from "./TaskDetailPanel.js";
 import { TaskRoom } from "./TaskRoom.js";
+import "../ui/work-management.css";
 
 /** Left-rail skeleton shown during boot — matches the final rail layout. */
 function RailSkeleton(): React.ReactNode {
   return (
     <div className="u-stack" aria-hidden="true">
-      <Skeleton height={20} width="55%" />
+      <div className="u-inline-between">
+        <Skeleton height={18} width="52%" />
+        <Skeleton height={18} width={28} radius="var(--radius-pill)" />
+      </div>
       <Skeleton height={32} />
-      {Array.from({ length: 5 }).map((_, i) => (
+      <Skeleton height={32} />
+      {Array.from({ length: 6 }).map((_, i) => (
         <div key={i} className="u-stack-sm rail-skeleton-item">
-          <Skeleton height={14} width="70%" />
-          <Skeleton height={12} width="35%" />
+          <Skeleton height={13} width="78%" />
+          <div className="u-inline">
+            <Skeleton height={16} width={56} radius="var(--radius-pill)" />
+            <Skeleton height={16} width={28} radius="var(--radius-xs)" />
+          </div>
         </div>
       ))}
     </div>
@@ -28,6 +36,7 @@ function RailSkeleton(): React.ReactNode {
  * (task room / activity), right (task detail + run timeline + approvals +
  * artifacts). Selection is shared via SelectionContext so the Board can
  * deep-link into a task. Loading/error/empty states use the ui primitives.
+ * Implements docs/ui-system-spec.md §2, §5 and docs/production-ui-gate.md §2, §6, §9.
  */
 export function WorkspaceLayout(): React.ReactNode {
   const { bootstrap, project, projectId } = useProject();
@@ -138,9 +147,11 @@ export function WorkspaceLayout(): React.ReactNode {
       </main>
       <aside className="pane pane-right" aria-label="Task detail">
         {selectedTaskId === null ? (
-          <p className="pane-hint">
-            <Icon icon={ListTodo} size={14} /> Task details, runs, and approvals appear here.
-          </p>
+          <div className="pane-placeholder pane-placeholder--inspector">
+            <p className="pane-hint">
+              <Icon icon={ListTodo} size={14} /> Task details, runs, and approvals appear here.
+            </p>
+          </div>
         ) : (
           <TaskDetailPanel taskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
         )}

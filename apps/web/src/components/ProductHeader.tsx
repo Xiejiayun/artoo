@@ -2,20 +2,20 @@ import { ChevronRight, FolderOpen, Menu, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useMvpMode } from "../app/featureFlags.js";
-import { useProject } from "../app/useProject.js";
 import { useGoalContext } from "../app/useGoalContext.js";
+import { useProject } from "../app/useProject.js";
+import { CommandPalette } from "./CommandPalette.js";
 import { NotificationsButton } from "./NotificationsPanel.js";
 import { ThemeControl } from "./ThemeControl.js";
-import { CommandPalette } from "./CommandPalette.js";
 
 const TABS = [
-  { to: "/board", label: "Board" },
   { to: "/goals", label: "Plan" },
-  { to: "/runs", label: "Runs" },
+  { to: "/board", label: "Board" },
+  { to: "/", label: "Workspace" },
   { to: "/review", label: "Review" },
+  { to: "/runs", label: "Runs" },
   { to: "/release", label: "Release" },
   { to: "/channels", label: "Thread" },
-  { to: "/", label: "Workspace" },
 ];
 const TITLES: Record<string, string> = {
   "/inbox": "Inbox",
@@ -69,12 +69,12 @@ export function ProductHeader({
         aria-expanded={menuOpen}
         aria-controls="primary-navigation"
       >
-        <Menu size={18} aria-hidden="true" />
+        <Menu size={17} aria-hidden="true" />
       </button>
       <div className="os-breadcrumb">
-        <FolderOpen size={16} aria-hidden="true" />
+        <FolderOpen size={14} aria-hidden="true" />
         <span>{bootstrap.data?.organization.name ?? "Workspace"}</span>
-        <ChevronRight size={13} aria-hidden="true" />
+        <ChevronRight size={12} aria-hidden="true" />
         <strong>{title ?? project?.name ?? "Project"}</strong>
       </div>
       {!title && (
@@ -104,7 +104,7 @@ export function ProductHeader({
             aria-pressed={detailsOpen}
             onClick={onToggleDetails}
           >
-            <PanelRight size={16} aria-hidden="true" />
+            <PanelRight size={15} aria-hidden="true" />
           </button>
         )}
         {user && (

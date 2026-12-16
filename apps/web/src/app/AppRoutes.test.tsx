@@ -96,7 +96,7 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("dialog", { name: "Task workspace" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Build inbox", level: 2 })).toBeInTheDocument();
     expect(views.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
-    await userEvent.click(screen.getByRole("link", { name: "Open workspace ↗" }));
+    await userEvent.click(screen.getByRole("link", { name: /^Open workspace/ }));
     expect(views.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(views.getByRole("link", { name: "Board" }));
     await userEvent.click(views.getByRole("link", { name: "Workspace" }));

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../app/i18n.js";
+import { Button } from "../ui/index.js";
 
 interface Props {
   /** Changing this value (e.g. the route path) clears a previous error. */
@@ -42,8 +43,14 @@ export class RouteErrorBoundary extends Component<Props, State> {
       <div role="alert" className="os-page-error">
         <h2>{t("errorBoundary.title")}</h2>
         <p>{this.state.error.message}</p>
-        <button type="button" onClick={() => this.setState({ error: null })}>{t("errorBoundary.tryAgain")}</button>
-        <button type="button" onClick={() => window.location.reload()}>{t("errorBoundary.reload")}</button>
+        <div className="action-row">
+          <Button variant="primary" size="sm" onClick={() => this.setState({ error: null })}>
+            {t("errorBoundary.tryAgain")}
+          </Button>
+          <Button size="sm" onClick={() => window.location.reload()}>
+            {t("errorBoundary.reload")}
+          </Button>
+        </div>
       </div>
     );
   }

@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import type { DiscussionGoalDraft } from "../app/discussionGoalDraft.js";
 import type { Member, Message } from "@artoo/domain";
 import { DiscussionPlanPreviewSchema, messageVisibilityBatchLimit, supportsMessageReconciliation } from "@artoo/domain";
-import { ArrowDown, AtSign, ChevronDown, MessageSquare, Send } from "lucide-react";
+import { ArrowDown, AtSign, MessageSquare, Search, Send } from "lucide-react";
 import { ApiClientError } from "../api/client.js";
 import type { BootstrapResponse, MessagesResponse } from "../api/types.js";
 import { newIdempotencyKey } from "../api/idempotency.js";
@@ -252,14 +252,14 @@ export function RoomConversation({
     >
       <header className="conversation__header">
         <h2>
-          <Icon icon={MessageSquare} size={15} />
+          <Icon icon={MessageSquare} size={14} />
           {threadRootId ? "Replies" : "Conversation"}
         </h2>
-        <span>
+        <span className="t-tabular">
           {visibleCount}{" "}
           {threadRootId ? (visibleCount === 1 ? "reply" : "replies") : visibleCount === 1 ? "message" : "messages"}
         </span>
-        <Button size="sm" onClick={() => setSearching(true)}>
+        <Button size="sm" variant="ghost" iconLeft={Search} onClick={() => setSearching(true)}>
           {threadRootId ? "Search replies" : "Search messages"}
         </Button>
       </header>
@@ -750,27 +750,24 @@ function MessageComposer({
         {(allowAssistant || threadRootId) && (
           <div className="conversation-composer__toolbar">
             {allowAssistant && (
-              <>
-                <Select
-                  className="conversation-composer__destination"
-                  label="Message destination"
-                  value={draft.mode ?? "discussion"}
-                  disabled={mutation.isPending || draft.submission?.uncertain}
-                  onChange={(event) => {
-                    mutation.reset();
-                    setSent(false);
-                    persist({
-                      ...draft,
-                      mode: event.target.value as "discussion" | "assistant",
-                      submission: undefined,
-                    });
-                  }}
-                >
-                  <option value="discussion">Team discussion</option>
-                  <option value="assistant">Send to agent</option>
-                </Select>
-                <Icon icon={ChevronDown} size={13} />
-              </>
+              <Select
+                className="conversation-composer__destination"
+                label="Message destination"
+                value={draft.mode ?? "discussion"}
+                disabled={mutation.isPending || draft.submission?.uncertain}
+                onChange={(event) => {
+                  mutation.reset();
+                  setSent(false);
+                  persist({
+                    ...draft,
+                    mode: event.target.value as "discussion" | "assistant",
+                    submission: undefined,
+                  });
+                }}
+              >
+                <option value="discussion">Team discussion</option>
+                <option value="assistant">Send to agent</option>
+              </Select>
             )}
             {threadRootId && <span className="conversation-composer__scope">Replying in this thread</span>}
             {draft.mode === "assistant" && (

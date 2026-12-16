@@ -1,148 +1,10 @@
-/* Cowork presentation reuses the shared semantic palette and real product owners. */
-.app-shell {
-  grid-template-columns: 248px minmax(0, 1fr);
-}
-.app-nav {
-  width: 248px;
-}
-.app-nav .brand {
-  height: 64px;
-  padding-inline: 20px;
-  font-size: 19px;
-  letter-spacing: -0.5px;
-}
-.app-nav .brand > svg:last-child {
-  margin-left: auto;
-  color: var(--text-subtle);
-}
-.os-nav-scroll {
-  padding: 18px 12px;
-}
-.os-control-plane {
-  margin-bottom: 27px;
-}
-.os-section-label {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-}
-.os-nav-link {
-  min-height: 36px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.os-nav-link.is-active {
-  color: var(--accent-text);
-  background: var(--accent-soft);
-}
-.os-project-list {
-  gap: 3px;
-}
-.os-project {
-  min-height: 37px;
-  gap: 9px;
-  padding: 8px 10px;
-  border-color: transparent;
-  background: transparent;
-  border-radius: 6px;
-}
-.os-project-identity {
-  gap: 0;
-}
-.os-project-identity strong {
-  font-size: 12px;
-  font-weight: 500;
-}
-.os-project-identity small {
-  display: none;
-}
-.os-project.is-active {
-  color: var(--accent-text);
-  border-color: transparent;
-  background: var(--accent-soft);
-  box-shadow: none;
-}
-.os-project.is-active::before {
-  display: none;
-}
-.os-nav-footer {
-  padding: 13px 12px;
-}
-.os-fleet {
-  margin-bottom: 14px;
-}
-.os-fleet-list {
-  max-height: 110px;
-  overflow-y: auto;
-}
-.os-fleet-machine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  color: var(--text-muted);
-  font-size: 10px;
-}
-.os-fleet-machine > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.os-fleet-machine small {
-  color: var(--text-subtle);
-  font-family: var(--font-mono);
-  font-size: 9px;
-}
-.os-header {
-  min-height: 64px;
-  padding-block: 0;
-  gap: 20px;
-  background: var(--surface);
-}
-.os-tabs {
-  align-self: stretch;
-  gap: 6px;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-}
-.os-tab {
-  min-height: 63px;
-  padding: 0 11px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  font-size: 12px;
-}
-.os-tab.is-active {
-  border-bottom-color: var(--accent);
-  background: transparent;
-  color: var(--text);
-  box-shadow: none;
-}
-.os-tab:hover {
-  background: transparent;
-}
-.os-connection-indicator {
-  width: auto;
-  height: 25px;
-  padding: 0 8px;
-  gap: 6px;
-  background: var(--success-soft);
-  color: var(--success);
-  border-radius: var(--radius-pill);
-}
-.os-live-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-}
+/* Cowork overview, team surfaces, execution console, and review queue.
+ * Global shell/nav/header (.app-shell, .app-nav, .os-header, .os-tabs) belong
+ * exclusively to ui/product-shell.css so there are zero cascade conflicts. */
 .cowork-page {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 30px 32px;
+  padding: 28px 32px;
 }
 .cowork-page-heading {
   display: flex;
@@ -152,12 +14,12 @@
   margin-bottom: 24px;
 }
 .cowork-page-heading h1 {
-  margin: 9px 0 7px;
+  margin: 6px 0 4px;
   color: var(--text);
-  font-size: 28px;
-  line-height: 1.2;
-  letter-spacing: -0.8px;
-  font-weight: 600;
+  font-size: var(--text-display);
+  line-height: var(--lh-display);
+  letter-spacing: 0;
+  font-weight: var(--fw-bold);
 }
 .cowork-page-heading p {
   max-width: 760px;
@@ -318,42 +180,29 @@
   font-size: 11px;
 }
 .welcome-page .welcome-panel {
-  background: radial-gradient(ellipse at 15% 50%, var(--accent-soft), transparent 70%), var(--surface);
+  background: var(--sidebar-bg);
 }
 .welcome-page .welcome-panel h2 {
-  font-size: clamp(42px, 4.4vw, 70px);
-  letter-spacing: -2px;
-  line-height: 1.08;
+  font-size: 36px;
+  letter-spacing: 0;
+  line-height: 1.18;
 }
 .welcome-page .welcome-panel h2 > span {
   color: var(--accent-text);
 }
 .welcome-page .welcome-features {
   display: grid;
-  gap: 20px;
+  gap: 16px;
 }
 .welcome-page .welcome-features > span {
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
   background: var(--surface);
 }
 @media (max-width: 1200px) {
-  .app-shell {
-    grid-template-columns: 224px minmax(0, 1fr);
-  }
-  .app-nav {
-    width: 224px;
-  }
-  .os-header {
-    gap: 12px;
-    padding-inline: 18px;
-  }
-  .os-tab {
-    padding-inline: 7px;
-  }
   .cowork-page {
-    padding: 25px 22px;
+    padding: 24px 22px;
   }
   .cowork-overview-grid {
     grid-template-columns: minmax(0, 1fr) 280px;
@@ -361,15 +210,6 @@
   }
 }
 @media (max-width: 1060px) {
-  .os-header {
-    padding-top: 10px;
-  }
-  .os-tabs {
-    margin-top: 3px;
-  }
-  .os-tab {
-    min-height: 36px;
-  }
   .cowork-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -390,38 +230,8 @@
   }
 }
 @media (max-width: 760px) {
-  .app-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .app-nav {
-    width: min(280px, 85vw);
-  }
-  .os-header {
-    padding: 10px 12px 0;
-    gap: 8px;
-  }
-  .os-header:not(:has(.os-tabs)) {
-    padding-bottom: 10px;
-  }
-  .os-tab {
-    min-height: 38px;
-    padding-inline: 8px;
-    flex: none;
-  }
-  .os-header .os-tabs {
-    justify-content: flex-start;
-  }
-  .os-breadcrumb > span {
-    max-width: 75px;
-  }
-  .os-live-label {
-    display: none;
-  }
-  .os-connection-indicator {
-    padding-inline: 6px;
-  }
   .cowork-page {
-    padding: 23px 15px;
+    padding: 20px 15px;
   }
   .cowork-page-heading {
     align-items: flex-start;
@@ -429,7 +239,7 @@
     gap: 12px;
   }
   .cowork-page-heading h1 {
-    font-size: 25px;
+    font-size: var(--text-display);
   }
   .cowork-metrics > div {
     padding: 14px 11px;
@@ -439,11 +249,6 @@
   }
   .cowork-task-rows a {
     padding-inline: 13px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-nav {
-    transition: none;
   }
 }
 
@@ -838,15 +643,16 @@
 }
 
 .cowork-resource-form {
-  padding-top: 12px;
+  padding-top: 10px;
 }
 .cowork-resource-form > p,
 .cowork-resource-form fieldset > p,
 .cowork-admission > p,
 .cowork-squad-settings > p {
+  margin: 0;
   color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: var(--text-caption);
+  line-height: 1.55;
 }
 .cowork-resource-form fieldset {
   min-width: 0;
@@ -857,10 +663,17 @@
 .cowork-resource-form .cowork-capability-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 14px;
+  gap: 8px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.cowork-capability-options > legend {
+  padding: 0 4px;
+  font-size: var(--text-caption);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
 }
 .cowork-capability-options label,
 .cowork-squad-options label {
@@ -868,35 +681,124 @@
   align-items: flex-start;
   gap: 9px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.cowork-capability-options input[type="checkbox"],
+.cowork-squad-options input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex: none;
 }
 .cowork-squad-options {
-  display: grid;
-  gap: 12px;
-  max-height: 350px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  max-height: 340px;
   overflow: auto;
+}
+.cowork-squad-options > legend {
+  padding: 0 6px;
+  font-size: var(--text-caption);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.cowork-squad-options label {
+  padding: 10px 12px;
+}
+.cowork-squad-options label + label {
+  border-top: 1px solid var(--border-subtle);
 }
 .cowork-squad-options label > span {
   display: grid;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
+}
+.cowork-squad-options strong {
+  color: var(--text);
+  font-size: var(--text-small);
+  font-weight: var(--fw-medium);
 }
 .cowork-squad-options small {
   color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .cowork-squad-settings {
-  padding: 20px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
+}
+.settings-section__body > .cowork-squad-settings {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.cowork-squad-settings__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cowork-squad-settings__head > .ui-btn {
+  margin-left: auto;
 }
 .cowork-squad-settings h3,
 .cowork-admission strong {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-h3);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0;
+}
+.cowork-empty-team-guide {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.cowork-empty-team-guide > strong {
+  font-size: var(--text-small);
+  color: var(--text);
+}
+.cowork-empty-team-guide > p {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.cowork-squad-isolation {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.cowork-squad-isolation__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  font-size: var(--text-caption);
+  color: var(--text-secondary);
+}
+.cowork-squad-isolation__row + .cowork-squad-isolation__row {
+  border-top: 1px solid var(--border-subtle);
 }
 .cowork-admission {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cowork-admission > .action-row > .ui-btn {
+  margin-left: auto;
 }
 .cowork-policy {
   width: 100%;
@@ -932,7 +834,7 @@
 }
 .cowork-review-note strong {
   margin-left: 8px;
-  color: var(--text-primary);
+  color: var(--text);
 }
 .cowork-review-layout {
   display: grid;
@@ -969,7 +871,7 @@
   border: 0;
   border-top: 1px solid var(--border);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
@@ -1051,8 +953,8 @@
   padding: 15px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-primary);
+  background: var(--terminal-bg);
+  color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 10px / 1.7 var(--font-mono);

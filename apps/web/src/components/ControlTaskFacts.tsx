@@ -18,10 +18,20 @@ export function ControlTaskFacts({
   const computerId = lease?.computer_id ?? run?.computer_id;
   const computer = bootstrap?.computers.find((item) => item.id === computerId);
   const queue = entry.queue_metadata?.metadata;
+  const hasFacts =
+    run != null ||
+    lease != null ||
+    entry.execution_request?.state === "pending" ||
+    (queue != null && queue.not_before_ms > 0) ||
+    queue?.preferred_computer_id != null ||
+    entry.last_assignment != null;
+
+  if (!hasFacts) return null;
+
   return (
     <span className="cowork-control-facts">
       {run && (
-        <span>
+        <span className="cowork-control-facts__primary">
           {agent?.display_name ?? instance?.runtime ?? run.runtime_id} ·{" "}
           {computer?.display_name ?? computerId ?? "Machine unknown"}
         </span>
@@ -38,7 +48,9 @@ export function ControlTaskFacts({
           {lease.closed_at ? ` · closed ${at(lease.closed_at)}` : " · closure unconfirmed"}
         </span>
       )}
-      {lease?.stop_requested && !lease.closed_at && <span>Stop requested · waiting for physical process closure</span>}
+      {lease?.stop_requested && !lease.closed_at && (
+        <span className="cowork-control-facts__alert">Stop requested · waiting for physical process closure</span>
+      )}
       {entry.execution_request?.state === "pending" && (
         <span>Execution requested · eligibility details not reported</span>
       )}

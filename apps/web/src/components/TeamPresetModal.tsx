@@ -199,7 +199,7 @@ export function TeamPresetModal({
       title="Provision Recommended Agent Team"
     >
       <form
-        className="resource-form u-stack"
+        className="resource-form team-preset-form u-stack"
         aria-label="Provision recommended agent team"
         onSubmit={(event) => {
           event.preventDefault();
@@ -238,7 +238,7 @@ export function TeamPresetModal({
           </div>
         </div>
 
-        <div className="u-stack-sm">
+        <div className="team-preset-target">
           <Select
             label="Target project"
             required
@@ -269,27 +269,29 @@ export function TeamPresetModal({
             ))}
           </Select>
 
-          <Input
-            label="Workspace root"
-            value={workspaceRoot}
-            disabled={provision.isPending}
-            onChange={(event) => setWorkspaceRoot(event.target.value)}
-            placeholder="e.g. C:\Users\you\ArtooWorkspaces\project"
-            helperText={
-              allowedRoots.length > 0
-                ? `Allowed folders on this machine: ${allowedRoots.join(", ")}`
-                : "Optional if the project already defines a default workspace."
-            }
-          />
-          {allowedRoots.length > 1 && (
-            <div className="action-row" aria-label="Choose allowed workspace folder">
-              {allowedRoots.map((root) => (
-                <Button key={root} size="sm" disabled={provision.isPending} onClick={() => setWorkspaceRoot(root)}>
-                  {root}
-                </Button>
-              ))}
-            </div>
-          )}
+          <div className="team-preset-target__wide u-stack-sm">
+            <Input
+              label="Workspace root"
+              value={workspaceRoot}
+              disabled={provision.isPending}
+              onChange={(event) => setWorkspaceRoot(event.target.value)}
+              placeholder="e.g. C:\Users\you\ArtooWorkspaces\project"
+              helperText={
+                allowedRoots.length > 0
+                  ? `Allowed folders on this machine: ${allowedRoots.join(", ")}`
+                  : "Optional if the project already defines a default workspace."
+              }
+            />
+            {allowedRoots.length > 1 && (
+              <div className="action-row" aria-label="Choose allowed workspace folder">
+                {allowedRoots.map((root) => (
+                  <Button key={root} size="sm" disabled={provision.isPending} onClick={() => setWorkspaceRoot(root)}>
+                    {root}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {discoveryKnown && missingRuntimeSlots.length > 0 && (
@@ -306,28 +308,42 @@ export function TeamPresetModal({
           </div>
         )}
 
-        <div className="u-stack" aria-label="Team preset slots">
+        <div className="team-preset-slots-head">
+          <h4>Team slots</h4>
+          <Badge tone="accent">
+            {enabledSlots.length} of {slots.length} enabled
+          </Badge>
+        </div>
+
+        <div className="team-preset-slots" aria-label="Team preset slots">
           {slots.map((slot) => {
             const guide = modelGuideForRuntime(slot.runtime);
             const listId = `${idPrefix}-models-${slot.slot_id}`;
             const runtimeMissing = discoveryKnown && !availableRuntimeIds.has(slot.runtime);
             const suggestedSwap =
               slot.fallback_runtimes.find((candidate) => availableRuntimeIds.has(candidate)) ?? firstAvailableRuntime;
+            const slotClass = [
+              "team-slot-card",
+              !slot.enabled ? "team-slot-card--disabled" : "",
+              slot.enabled && runtimeMissing ? "team-slot-card--missing" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
 
             return (
               <fieldset
                 key={slot.slot_id}
-                className="product-card u-stack-sm"
+                className={slotClass}
                 aria-label={`Team slot ${slot.display_name || slot.slot_id}`}
               >
-                <div className="action-row">
-                  <label>
+                <div className="team-slot-card__head">
+                  <label className="team-slot-card__toggle">
                     <input
                       type="checkbox"
                       checked={slot.enabled}
                       disabled={provision.isPending}
                       onChange={(event) => updateSlot(slot.slot_id, { enabled: event.target.checked })}
-                    />{" "}
+                    />
                     <strong>{slot.display_name || slot.slot_id}</strong>
                   </label>
                   <Badge>{slot.kind}</Badge>
@@ -336,17 +352,11 @@ export function TeamPresetModal({
                   </Badge>
                   {runtimeMissing && <Badge tone="warning">{runtimeDisplayName(slot.runtime)} not detected</Badge>}
                 </div>
+                {slot.role && <p className="team-slot-card__role-note">{slot.role}</p>}
 
                 {slot.enabled && (
                   <>
-                    <div className="u-stack-sm">
-                      <Input
-                        label="Agent name"
-                        value={slot.display_name}
-                        required
-                        disabled={provision.isPending}
-                        onChange={(event) => updateSlot(slot.slot_id, { display_name: event.target.value })}
-                      />
+                    <div className="team-slot-card__grid">
                       <Select
                         label="CLI runtime"
                         value={slot.runtime}
@@ -363,24 +373,13 @@ export function TeamPresetModal({
                           );
                         })}
                       </Select>
-                      {runtimeMissing && suggestedSwap && (
-                        <div className="action-row">
-                          <span className="resource-muted">
-                            {runtimeDisplayName(slot.runtime)} is not detected on this machine.
-                          </span>
-                          <Button size="sm" onClick={() => updateSlot(slot.slot_id, { runtime: suggestedSwap })}>
-                            Switch to {runtimeDisplayName(suggestedSwap)}
-                          </Button>
-                        </div>
-                      )}
                       <Input
                         label="Model (optional)"
                         list={guide.suggestedModels.length > 0 ? listId : undefined}
-                        placeholder="CLI default (or type any model ID)"
+                        placeholder="CLI default (or type model ID)"
                         value={slot.model}
                         disabled={provision.isPending}
                         onChange={(event) => updateSlot(slot.slot_id, { model: event.target.value })}
-                        helperText={guide.hint}
                       />
                       {guide.suggestedModels.length > 0 && (
                         <datalist id={listId}>
@@ -388,6 +387,14 @@ export function TeamPresetModal({
                             <option key={candidate} value={candidate} />
                           ))}
                         </datalist>
+                      )}
+                      {runtimeMissing && suggestedSwap && (
+                        <div className="team-slot-card__swap">
+                          <span>{runtimeDisplayName(slot.runtime)} is not detected on this machine.</span>
+                          <Button size="sm" onClick={() => updateSlot(slot.slot_id, { runtime: suggestedSwap })}>
+                            Switch to {runtimeDisplayName(suggestedSwap)}
+                          </Button>
+                        </div>
                       )}
                       <Select
                         label="Thinking effort"
@@ -415,25 +422,35 @@ export function TeamPresetModal({
                         <option value="workspace_rw">Workspace RW (read & edit files)</option>
                         <option value="readonly">Read-only (planning & code review)</option>
                       </Select>
-                      <details className="resource-details">
-                        <summary>Role & instructions</summary>
-                        <div className="u-stack-sm">
+                    </div>
+                    <details className="resource-details">
+                      <summary>Identity, role &amp; instructions</summary>
+                      <div className="team-slot-card__advanced">
+                        <div className="team-slot-card__advanced-grid">
+                          <Input
+                            label="Agent name"
+                            value={slot.display_name}
+                            required
+                            disabled={provision.isPending}
+                            onChange={(event) => updateSlot(slot.slot_id, { display_name: event.target.value })}
+                          />
                           <Input
                             label="Team role"
                             value={slot.role}
                             disabled={provision.isPending}
                             onChange={(event) => updateSlot(slot.slot_id, { role: event.target.value })}
                           />
-                          <Textarea
-                            label="Agent instructions"
-                            rows={3}
-                            value={slot.instructions}
-                            disabled={provision.isPending}
-                            onChange={(event) => updateSlot(slot.slot_id, { instructions: event.target.value })}
-                          />
                         </div>
-                      </details>
-                    </div>
+                        <Textarea
+                          label="Agent instructions"
+                          rows={3}
+                          value={slot.instructions}
+                          disabled={provision.isPending}
+                          helperText={guide.hint}
+                          onChange={(event) => updateSlot(slot.slot_id, { instructions: event.target.value })}
+                        />
+                      </div>
+                    </details>
                   </>
                 )}
               </fieldset>

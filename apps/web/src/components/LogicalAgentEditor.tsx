@@ -81,24 +81,26 @@ function ConfigurationForm({
     >
       <p>An Agent is a shared identity and role. Create execution instances on connected machines separately.</p>
       <fieldset disabled={save.isPending} className="u-stack-sm">
-        <Input
-          label="Agent name"
-          required
-          maxLength={160}
-          value={draft.display_name}
-          onChange={(event) => patch({ display_name: event.target.value })}
-        />
-        <Select
-          label="Agent kind"
-          value={draft.kind}
-          onChange={(event) => patch({ kind: event.target.value as LogicalAgentConfigurationV1["kind"] })}
-        >
-          {AgentKindSchema.options.map((kind) => (
-            <option key={kind} value={kind}>
-              {kind.replaceAll("_", " ")}
-            </option>
-          ))}
-        </Select>
+        <div className="resource-form__grid">
+          <Input
+            label="Agent name"
+            required
+            maxLength={160}
+            value={draft.display_name}
+            onChange={(event) => patch({ display_name: event.target.value })}
+          />
+          <Select
+            label="Agent kind"
+            value={draft.kind}
+            onChange={(event) => patch({ kind: event.target.value as LogicalAgentConfigurationV1["kind"] })}
+          >
+            {AgentKindSchema.options.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind.replaceAll("_", " ")}
+              </option>
+            ))}
+          </Select>
+        </div>
         <Input
           label="Team role"
           maxLength={160}
@@ -154,31 +156,33 @@ function ConfigurationForm({
                 ))}
               </datalist>
             )}
-            <Select
-              label="Default thinking effort"
-              value={draft.default_thinking_effort ?? ""}
-              onChange={(event) =>
-                patch({ default_thinking_effort: (event.target.value || null) as ThinkingEffort | null })
-              }
-            >
-              <option value="">CLI default</option>
-              {modelGuide.supportedEfforts.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </Select>
-            <Select
-              label="Default workspace access"
-              value={draft.default_workspace_access ?? ""}
-              onChange={(event) =>
-                patch({ default_workspace_access: (event.target.value || null) as WorkspaceAccessMode | null })
-              }
-            >
-              <option value="">Runtime default</option>
-              <option value="workspace_rw">Workspace RW (read & edit files)</option>
-              <option value="readonly">Read-only (planning & code review)</option>
-            </Select>
+            <div className="resource-form__grid">
+              <Select
+                label="Default thinking effort"
+                value={draft.default_thinking_effort ?? ""}
+                onChange={(event) =>
+                  patch({ default_thinking_effort: (event.target.value || null) as ThinkingEffort | null })
+                }
+              >
+                <option value="">CLI default</option>
+                {modelGuide.supportedEfforts.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Default workspace access"
+                value={draft.default_workspace_access ?? ""}
+                onChange={(event) =>
+                  patch({ default_workspace_access: (event.target.value || null) as WorkspaceAccessMode | null })
+                }
+              >
+                <option value="">Runtime default</option>
+                <option value="workspace_rw">Workspace RW (read & edit files)</option>
+                <option value="readonly">Read-only (planning & code review)</option>
+              </Select>
+            </div>
           </div>
         </details>
         <fieldset className="cowork-capability-options">

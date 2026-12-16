@@ -1,12 +1,13 @@
 import type { Agent, Artifact, Run, Task, TaskAgentReviewViewV1 } from "@artoo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bot, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs, useSubscription } from "../app/RealtimeContext.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
-import { newIdempotencyKey } from "../api/idempotency.js";
 import { Badge, Button, Select, Textarea } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 
@@ -85,11 +86,15 @@ export function TaskAgentReviews({
   const names = new Map(bootstrap.data?.agents.map((agent) => [agent.id, agent.display_name]) ?? []);
   return (
     <section className="task-detail__section u-stack task-agent-reviews" aria-label="Agent artifact feedback">
-      <div className="insights-section-heading">
-        <h3>Agent artifact feedback</h3>
-        <Badge>{reviews.data?.reviews.length ?? "—"}</Badge>
+      <div className="os-evidence-lane-head">
+        <div className="insights-section-heading">
+          <Bot size={16} aria-hidden="true" />
+          <h3>Agent artifact feedback</h3>
+          <Badge>{reviews.data?.reviews.length ?? "—"}</Badge>
+        </div>
+        <span className="t-eyebrow">Independent peer review</span>
       </div>
-      <p>
+      <p className="insights-help">
         Ask another Agent to inspect the selected artifact bytes and produce a report. This creates a separate review
         task; it does not start execution or certify the whole workspace. You decide whether to return the author task
         for changes.
@@ -120,10 +125,16 @@ export function TaskAgentReviews({
         )
       )}
       {sourceArtifacts.length > 100 && task.status === "review" && (
-        <p>Showing the first 100 stored artifacts. A feedback request can include up to 100 artifacts.</p>
+        <p className="insights-help">
+          Showing the first 100 stored artifacts. A feedback request can include up to 100 artifacts.
+        </p>
       )}
-      {reviews.isLoading && <p role="status">Loading Agent feedback…</p>}
-      {reviews.data?.reviews.length === 0 && <p>No Agent artifact feedback requested yet.</p>}
+      {reviews.isLoading && (
+        <p className="insights-help" role="status">
+          Loading Agent feedback…
+        </p>
+      )}
+      {reviews.data?.reviews.length === 0 && <p className="t-subtle">No Agent artifact feedback requested yet.</p>}
       {reviews.data?.reviews.map((review) => (
         <FeedbackRecord
           key={review.id}
@@ -175,19 +186,19 @@ function FeedbackRequest({
     onError: onSaved,
   });
   return (
-    <details className="product-card">
-      <summary>Request another Agent's feedback</summary>
+    <details className="os-agent-feedback-disclosure">
+      <summary>Request another Agent&apos;s feedback</summary>
       <form
-        className="u-stack-sm"
+        className="u-stack-sm os-agent-feedback-form"
         aria-label="Request Agent artifact feedback"
         onSubmit={(event) => {
           event.preventDefault();
           if (!create.isPending) create.mutate();
         }}
       >
-        <p>
-          Source execution: <code>{source.id}</code>. The selected Agent must be a different logical Agent from the
-          author.
+        <p className="insights-help">
+          Source execution: <code className="ui-code-chip">{source.id}</code>. The selected Agent must be a different
+          logical Agent from the author.
         </p>
         <fieldset className="u-stack-sm" disabled={create.isPending}>
           <Select
@@ -208,7 +219,7 @@ function FeedbackRequest({
               </option>
             ))}
           </Select>
-          <fieldset className="u-stack-sm">
+          <fieldset className="u-stack-sm os-feedback-artifact-fieldset">
             <legend>Artifacts to share for feedback</legend>
             {artifacts.map((artifact) => (
               <label key={artifact.id} className="cowork-feedback-artifact">
@@ -225,27 +236,30 @@ function FeedbackRequest({
                   {typeof artifact.metadata.filename === "string" ? artifact.metadata.filename : artifact.id} ·{" "}
                   {artifact.type}
                 </span>
-                <code>{artifact.checksum}</code>
+                <code className="ui-code-chip">{artifact.checksum}</code>
               </label>
             ))}
           </fieldset>
-          <p>
+          <p className="insights-help">
             After creation, open the feedback task and assign it to an instance of the selected reviewer Agent with
             detected code-reading capability. Other computers can receive the pinned artifacts through the existing
             input channel.
           </p>
-          <Button
-            type="submit"
-            variant="primary"
-            loading={create.isPending}
-            disabled={!reviewerAvailable || selectedIds.length === 0}
-          >
-            Create Agent feedback task
-          </Button>
+          <div className="action-row">
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              loading={create.isPending}
+              disabled={!reviewerAvailable || selectedIds.length === 0}
+            >
+              Create Agent feedback task
+            </Button>
+          </div>
         </fieldset>
         <ActionError error={create.error} />
         {create.data && (
-          <p role="status">
+          <p className="os-draft-notice" role="status">
             Feedback task created. Execution has not started automatically.{" "}
             <Link to={taskLink(create.data.review.review_task_id, task.project_id)}>
               Open feedback task and assign it ↗
@@ -304,31 +318,40 @@ function FeedbackRecord({
     onError: onSaved,
   });
   return (
-    <article className="product-card u-stack-sm" aria-label={`Artifact feedback from ${reviewerName}`}>
+    <article
+      className="product-card os-feedback-record u-stack-sm"
+      aria-label={`Artifact feedback from ${reviewerName}`}
+    >
       <header className="action-row">
         <strong>{reviewerName}</strong>
-        <Badge>{review.review_task_status}</Badge>
-        {review.review_run_status && <Badge>Execution: {review.review_run_status}</Badge>}
-        {review.applied_at && <Badge>Returned to author</Badge>}
+        <Badge tone={review.review_task_status === "done" ? "success" : "neutral"}>{review.review_task_status}</Badge>
+        {review.review_run_status && (
+          <Badge tone={review.review_run_status === "completed" ? "success" : "info"}>
+            Execution: {review.review_run_status}
+          </Badge>
+        )}
+        {review.applied_at && <Badge tone="accent">Returned to author</Badge>}
         {(review.stale || !current) && <Badge tone="warning">Stale candidate</Badge>}
       </header>
-      <p>
-        Source: <Link to={runLink(task.id, review.source_run_id, task.project_id)}>{review.source_run_id}</Link> ·
-        Reviewer Agent: <code>{review.reviewer_agent_id}</code>
+      <p className="insights-help">
+        Source:{" "}
+        <Link to={runLink(task.id, review.source_run_id, task.project_id)}>
+          <code className="ui-code-chip">{review.source_run_id}</code>
+        </Link>{" "}
+        · Reviewer Agent: <code className="ui-code-chip">{review.reviewer_agent_id}</code>
       </p>
-      <details>
+      <details className="insights-disclosure">
         <summary>Pinned source artifacts · {review.artifacts.length}</summary>
-        <ul>
+        <ul className="os-pinned-artifacts">
           {review.artifacts.map((artifact) => (
             <li key={artifact.id}>
-              <code>{artifact.id}</code> · {artifact.type}
-              <br />
-              <code>{artifact.checksum}</code>
+              <code className="ui-code-chip">{artifact.id}</code> · <span className="t-muted">{artifact.type}</span>
+              <code className="ui-code-chip">{artifact.checksum}</code>
             </li>
           ))}
         </ul>
       </details>
-      <div className="action-row">
+      <div className="action-row os-review-links">
         <Link to={taskLink(review.review_task_id, task.project_id)}>
           Open feedback task{review.review_run_id ? "" : " and assign it"} ↗
         </Link>
@@ -338,27 +361,33 @@ function FeedbackRecord({
           </Link>
         )}
       </div>
-      {!review.review_run_id && <p>Awaiting assignment. Creating this feedback task does not start an Agent.</p>}
-      {review.stale_reason && <p role="status">{review.stale_reason}</p>}
+      {!review.review_run_id && (
+        <p className="insights-help">Awaiting assignment. Creating this feedback task does not start an Agent.</p>
+      )}
+      {review.stale_reason && (
+        <p className="insights-warning" role="status">
+          {review.stale_reason}
+        </p>
+      )}
       {review.report ? (
         <pre className="insights-prose" aria-label="Recorded Agent feedback report">
           {review.report}
         </pre>
       ) : (
-        <p>No completed feedback report is recorded yet.</p>
+        <p className="t-subtle">No completed feedback report is recorded yet.</p>
       )}
       {review.report_message_id && (
-        <p>
-          Recorded report message: <code>{review.report_message_id}</code>
+        <p className="insights-help">
+          Recorded report message: <code className="ui-code-chip">{review.report_message_id}</code>
         </p>
       )}
       {review.report_artifact_ids.length > 0 && (
-        <details>
+        <details className="insights-disclosure">
           <summary>Feedback report artifacts · {review.report_artifact_ids.length}</summary>
-          <ul>
+          <ul className="os-pinned-artifacts">
             {review.report_artifact_ids.map((id) => (
               <li key={id}>
-                <code>{id}</code>
+                <code className="ui-code-chip">{id}</code>
               </li>
             ))}
           </ul>
@@ -367,7 +396,7 @@ function FeedbackRecord({
       )}
       {canReturn && (
         <form
-          className="u-stack-sm"
+          className="u-stack-sm os-feedback-return-form"
           aria-label="Send Agent feedback to author"
           onSubmit={(event) => {
             event.preventDefault();
@@ -381,13 +410,15 @@ function FeedbackRecord({
             disabled={apply.isPending}
             onChange={(event) => setComment(event.target.value)}
           />
-          <p>
+          <p className="insights-help">
             This action records your request for changes with the Agent report and returns the author task to Ready. It
             does not start a new author execution or accept the result.
           </p>
-          <Button type="submit" loading={apply.isPending}>
-            Send report back for changes
-          </Button>
+          <div className="action-row">
+            <Button type="submit" size="sm" iconLeft={RotateCcw} loading={apply.isPending}>
+              Send report back for changes
+            </Button>
+          </div>
         </form>
       )}
       <ActionError error={apply.error} />

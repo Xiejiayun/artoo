@@ -140,28 +140,30 @@ export function AgentInstanceConfigEditor({
               ))}
             </datalist>
           )}
-          <Select
-            label="Thinking effort"
-            value={effort}
-            disabled={save.isPending}
-            onChange={(event) => setEffort(event.target.value as ThinkingEffort | "")}
-          >
-            <option value="">CLI default</option>
-            {guide.supportedEfforts.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </Select>
-          <Select
-            label="Workspace access"
-            value={workspaceAccess}
-            disabled={save.isPending}
-            onChange={(event) => setWorkspaceAccess(event.target.value as WorkspaceAccessMode)}
-          >
-            <option value="workspace_rw">Workspace RW (read & edit files)</option>
-            <option value="readonly">Read-only (planning & code review)</option>
-          </Select>
+          <div className="resource-form__grid">
+            <Select
+              label="Thinking effort"
+              value={effort}
+              disabled={save.isPending}
+              onChange={(event) => setEffort(event.target.value as ThinkingEffort | "")}
+            >
+              <option value="">CLI default</option>
+              {guide.supportedEfforts.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </Select>
+            <Select
+              label="Workspace access"
+              value={workspaceAccess}
+              disabled={save.isPending}
+              onChange={(event) => setWorkspaceAccess(event.target.value as WorkspaceAccessMode)}
+            >
+              <option value="workspace_rw">Workspace RW (read & edit files)</option>
+              <option value="readonly">Read-only (planning & code review)</option>
+            </Select>
+          </div>
           <Input
             label="Workspace root"
             value={workspaceRoot}

@@ -1,8 +1,9 @@
 import type { Plan, TaskSpec } from "@artoo/domain";
 import { useMutation } from "@tanstack/react-query";
+import { GitBranch } from "lucide-react";
 import { useState } from "react";
-import { useApi } from "../app/ApiContext.js";
 import { newIdempotencyKey } from "../api/idempotency.js";
+import { useApi } from "../app/ApiContext.js";
 import { Button, Input, Modal, Textarea } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 
@@ -64,7 +65,7 @@ export function PlanRevisionDialog({
           if (!mutation.isPending) mutation.mutate();
         }}
       >
-        <p>
+        <p className="insights-help">
           This saves a new proposal for review. Existing task dependencies, capabilities, stages and other execution
           constraints are preserved. No tasks are created until a plan is accepted.
         </p>
@@ -95,8 +96,8 @@ export function PlanRevisionDialog({
               onChange={(event) => edit(index, { criteria: event.target.value })}
             />
             {plan.task_specs[index]!.dependencies.length > 0 && (
-              <p>
-                Depends on:{" "}
+              <p className="insights-dependency">
+                <GitBranch size={12} aria-hidden="true" /> Depends on:{" "}
                 {plan.task_specs[index]!.dependencies.map(
                   (dependency) => plan.task_specs[Number(dependency.ref)]?.title ?? dependency.ref,
                 ).join(", ")}

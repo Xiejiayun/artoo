@@ -1,23 +1,23 @@
 import type { Run } from "@artoo/domain";
 import { useQuery } from "@tanstack/react-query";
-import { Circle, ListChecks } from "lucide-react";
+import { Activity, Circle, Cpu, ListChecks } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
 import type { RunOutputChunk } from "../app/runOutputs.js";
 import { Button, ErrorState, PriorityBadge, Skeleton, StatusBadge } from "../ui/index.js";
+import { ActionError } from "./ActionError.js";
 import { ApprovalInbox } from "./ApprovalInbox.js";
 import { ArtifactReview } from "./ArtifactReview.js";
-import { TaskAgentReviews } from "./TaskAgentReviews.js";
+import { CancelRun } from "./CancelRun.js";
 import { RunTimeline } from "./RunTimeline.js";
 import { RunUsageSummary } from "./RunUsageSummary.js";
 import { TaskActions } from "./TaskActions.js";
-import { CancelRun } from "./CancelRun.js";
-import { TaskDependencies } from "./TaskDependencies.js";
+import { TaskAgentReviews } from "./TaskAgentReviews.js";
 import { TaskDelegationPanel } from "./TaskDelegationPanel.js";
-import { ActionError } from "./ActionError.js";
-import { CAPABILITY_LABELS, taskAssigneeName, taskUpdatedLabel } from "./taskPresentation.js";
+import { TaskDependencies } from "./TaskDependencies.js";
+import { CAPABILITY_LABELS, shortTaskRef, taskAssigneeName, taskUpdatedLabel } from "./taskPresentation.js";
 import "../ui/work-management.css";
 
 function DetailSkeleton(): React.ReactNode {
@@ -27,12 +27,17 @@ function DetailSkeleton(): React.ReactNode {
         Loading detail...
       </span>
       <div className="task-detail work-task-detail" aria-hidden="true">
-        <Skeleton height={22} width="72%" />
-        <div className="task-detail__meta">
-          <Skeleton height={14} width="40%" />
-          <Skeleton height={14} width="55%" />
+        <div className="u-inline-between">
+          <Skeleton height={14} width={72} />
+          <Skeleton height={18} width={54} radius="var(--radius-xs)" />
         </div>
-        <Skeleton height={64} />
+        <Skeleton height={22} width="76%" />
+        <div className="task-detail__meta">
+          <Skeleton height={16} width="52%" />
+          <Skeleton height={16} width="44%" />
+          <Skeleton height={16} width="60%" />
+        </div>
+        <Skeleton height={68} radius="var(--radius-md)" />
       </div>
     </>
   );
@@ -41,9 +46,8 @@ function DetailSkeleton(): React.ReactNode {
 /**
  * Right pane task detail (#72): title + status, lifecycle actions, metadata,
  * and acceptance/review information. Shares the `task:` query cache with
- * TaskRoom (same key), so selecting a task triggers one snapshot fetch. The
- * room/activity (#73) and approvals/run timeline (#74) sub-surfaces are
- * rendered here but owned by their own slices.
+ * TaskRoom (same key), so selecting a task triggers one snapshot fetch.
+ * Implements docs/production-ui-gate.md §3, §8 and docs/ui-system-spec.md §4–5.
  */
 export function TaskDetailPanel({
   taskId,
@@ -98,8 +102,13 @@ export function TaskDetailPanel({
   return (
     <div className="task-detail work-task-detail">
       <header className="task-detail__header">
-        <span className="work-eyebrow">Task details</span>
-        <h2 className="t-h2">{task.title}</h2>
+        <div className="task-detail__eyebrow-row">
+          <span className="t-eyebrow work-eyebrow">Task inspector</span>
+          <span className="ui-code-chip" title={task.id}>
+            {shortTaskRef(task.id)}
+          </span>
+        </div>
+        <h2 className="t-h1">{task.title}</h2>
       </header>
       {snapshot.isError && (
         <div className="u-stack-sm">
@@ -129,19 +138,22 @@ export function TaskDetailPanel({
             <span className="work-avatar" aria-hidden="true">
               {task.assignee_id ? assignee.slice(0, 1).toUpperCase() : "–"}
             </span>
-            {assignee}
+            <span className="u-truncate">{assignee}</span>
           </dd>
         </div>
         {computer ? (
           <div className="task-detail__meta-row">
             <dt>Computer</dt>
-            <dd>{computer.display_name}</dd>
+            <dd className="work-task-detail__computer">
+              <Cpu size={13} aria-hidden="true" />
+              <span className="u-truncate">{computer.display_name}</span>
+            </dd>
           </div>
         ) : null}
         <div className="task-detail__meta-row">
           <dt>Updated</dt>
           <dd>
-            <time dateTime={task.updated_at} title={new Date(task.updated_at).toLocaleString()}>
+            <time className="t-tabular" dateTime={task.updated_at} title={new Date(task.updated_at).toLocaleString()}>
               {taskUpdatedLabel(task.updated_at)}
             </time>
           </dd>
@@ -150,12 +162,7 @@ export function TaskDetailPanel({
 
       <TaskActions key={`actions:${task.id}`} task={task} approvals={approvals} />
       <CancelRun key={`cancel:${task.id}`} runs={runs} taskId={task.id} projectId={task.project_id} />
-      <TaskDelegationPanel
-        task={task}
-        expanded={delegationExpanded}
-        onExpandedChange={setDelegationExpanded}
-        onSelectTask={onSelectTask}
-      />
+      <ApprovalInbox taskId={task.id} taskStatus={task.status} approvals={approvals} />
 
       {task.description ? (
         <section className="task-detail__section" aria-label="Description">
@@ -166,13 +173,13 @@ export function TaskDetailPanel({
       {task.acceptance_criteria.length > 0 ? (
         <section className="task-detail__section" aria-label="Acceptance criteria">
           <h3 className="task-detail__section-title">
-            <ListChecks size={15} aria-hidden="true" />
+            <ListChecks size={14} aria-hidden="true" />
             Acceptance criteria <span className="work-count">{task.acceptance_criteria.length}</span>
           </h3>
           <ul className="task-detail__criteria">
             {task.acceptance_criteria.map((criterion, index) => (
               <li key={`${index}-${criterion}`}>
-                <Circle size={14} aria-hidden="true" />
+                <Circle size={13} aria-hidden="true" />
                 <span>{criterion}</span>
               </li>
             ))}
@@ -192,9 +199,16 @@ export function TaskDetailPanel({
         </section>
       ) : null}
 
-      <ApprovalInbox taskId={task.id} taskStatus={task.status} approvals={approvals} />
+      <TaskDelegationPanel
+        task={task}
+        expanded={delegationExpanded}
+        onExpandedChange={setDelegationExpanded}
+        onSelectTask={onSelectTask}
+      />
+
       <section className="task-detail__section" aria-label="Runs">
         <h3 className="task-detail__section-title">
+          <Activity size={14} aria-hidden="true" />
           Runs <span className="work-count">{runs.length}</span>
         </h3>
         <RunTimeline

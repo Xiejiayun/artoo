@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Check, CheckCircle2, Copy, Monitor, Terminal } from "lucide-react";
+import { Check, CheckCircle2, Clock, Copy, Monitor, Terminal } from "lucide-react";
 import type { DevicePlatform } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
@@ -115,6 +115,11 @@ export function ConnectNodeDialog({
   useEffect(() => {
     if (computerId) void query.invalidateQueries({ queryKey: queryKeys.bootstrap });
   }, [computerId, query]);
+  const remainingSeconds = Number.isFinite(expiresAt) ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
+  const remainingLabel =
+    remainingSeconds !== null && remainingSeconds < 86_400
+      ? `${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, "0")} left`
+      : null;
   const close = (): void => {
     if (pairing.isPending) return;
     pairing.reset();
@@ -174,6 +179,12 @@ export function ConnectNodeDialog({
                 </option>
               ))}
             </Select>
+            <div className="connect-node__prereqs" aria-hidden="true">
+              <span className="ui-code-chip">Windows x64</span>
+              <span className="ui-code-chip">Node.js 24+</span>
+              <span className="ui-code-chip">npm 11+</span>
+              <span className="ui-code-chip">{DAEMON_CONNECT_PACKAGE}</span>
+            </div>
             <p className="connect-node__hint">
               Requires Windows x64, Node.js 24+, and npm 11+. Installs the official npm package and starts Artoo in the
               background. Sign in to Codex, Antigravity (agy), Grok Build (grok), GitHub Copilot or Claude Code locally.
@@ -181,7 +192,7 @@ export function ConnectNodeDialog({
             </p>
             <p className="connect-node__access">
               This connects the machine to your account. Tasks can use its selected workspace; the default is{" "}
-              <code>ArtooWorkspaces</code> in your home folder.
+              <code className="ui-code-chip">ArtooWorkspaces</code> in your home folder.
             </p>
             {!canEnroll && bootstrap.data && (
               <p className="connect-node__hint">
@@ -197,11 +208,22 @@ export function ConnectNodeDialog({
           <>
             <div className="connect-node__command">
               <header>
-                <span>
-                  <Terminal size={15} />
-                  PowerShell
+                <span className="connect-node__command-meta">
+                  <Terminal size={14} aria-hidden="true" />
+                  <span>{effectivePlatform === "windows" ? "PowerShell" : "Terminal"}</span>
+                  {remainingLabel && (
+                    <span className="connect-node__countdown">
+                      <Clock size={11} aria-hidden="true" />
+                      {remainingLabel}
+                    </span>
+                  )}
                 </span>
-                <Button size="sm" iconLeft={copied ? Check : Copy} onClick={() => void copy()}>
+                <Button
+                  size="sm"
+                  variant={copied ? "primary" : "secondary"}
+                  iconLeft={copied ? Check : Copy}
+                  onClick={() => void copy()}
+                >
                   {copied ? "Copied" : "Copy command"}
                 </Button>
               </header>
@@ -211,7 +233,8 @@ export function ConnectNodeDialog({
             </div>
             <p className="connect-node__hint">
               Paste into a terminal on the target machine. This single-use command expires at{" "}
-              {new Date(expiresAt).toLocaleTimeString()}. Keep it private.
+              <time dateTime={pairing.data?.pairing.expires_at}>{new Date(expiresAt).toLocaleTimeString()}</time>. Keep
+              it private.
             </p>
             <p className="connect-node__waiting" role="status">
               Waiting for your machine…
@@ -235,7 +258,7 @@ export function ConnectNodeDialog({
           </>
         )}
         {(expired || cancelled) && (
-          <div role="status" className="connect-node__hint">
+          <div role="status" className="connect-node__expired">
             <p>This connection command {cancelled ? "was cancelled" : "expired"}. Generate a new one to try again.</p>
             <Button variant="primary" loading={pairing.isPending} onClick={generate}>
               Generate new command

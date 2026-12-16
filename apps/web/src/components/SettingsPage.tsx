@@ -4,7 +4,7 @@ import { SchedulerBaseline } from "./SchedulerBaseline.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { FolderKanban, Laptop, Link2, Monitor, Smartphone } from "lucide-react";
+import { FolderKanban, Laptop, Link2, Monitor, ShieldCheck, SlidersHorizontal, Smartphone } from "lucide-react";
 import type { DevicePlatform } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
 import { useMvpMode } from "../app/featureFlags.js";
@@ -73,33 +73,46 @@ export function SettingsPage(): React.ReactNode {
   return (
     <section className="product-page settings-page" aria-label="Settings">
       <header className="settings-page__heading">
-        <div>
-          <h1 className="t-h1">Settings</h1>
-          <p>Manage your workspace and the devices you use with your team.</p>
+        <div className="settings-page__identity">
+          <span className="settings-page__icon">
+            <SlidersHorizontal size={20} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="t-eyebrow">Workspace &amp; governance</p>
+            <h1 className="t-h1">Settings</h1>
+            <p>Manage your workspace and the devices you use with your team.</p>
+          </div>
         </div>
       </header>
       <ActionError error={bootstrap.error} />
-      <AIDataSharingSettings />
-      {!mvpMode && <MyContentReports />}
-      {!mvpMode && canManage && <ContentManagementSettings />}
       <nav className="settings-sections" aria-label="Settings sections">
         <button type="button" onClick={() => document.getElementById("project-settings")?.scrollIntoView()}>
-          <FolderKanban size={16} />
+          <FolderKanban size={15} />
           Project
         </button>
+        {!mvpMode && (
+          <button type="button" onClick={() => document.getElementById("team-governance-settings")?.scrollIntoView()}>
+            <SlidersHorizontal size={15} />
+            Squad &amp; governance
+          </button>
+        )}
         {!mvpMode && window.artooDesktop?.getConnection && (
           <button type="button" onClick={() => document.getElementById("desktop-settings")?.scrollIntoView()}>
-            <Monitor size={16} />
+            <Monitor size={15} />
             This computer
           </button>
         )}
         <button type="button" onClick={() => document.getElementById("pairing-settings")?.scrollIntoView()}>
-          <Link2 size={16} />
+          <Link2 size={15} />
           Connect a device
         </button>
         <button type="button" onClick={() => document.getElementById("device-settings")?.scrollIntoView()}>
-          <Laptop size={16} />
+          <Laptop size={15} />
           Devices
+        </button>
+        <button type="button" onClick={() => document.getElementById("privacy-safety-settings")?.scrollIntoView()}>
+          <ShieldCheck size={15} />
+          Privacy &amp; safety
         </button>
       </nav>
       <section id="project-settings" className="settings-section" aria-label="Projects">
@@ -134,19 +147,31 @@ export function SettingsPage(): React.ReactNode {
       </section>
       {!mvpMode && project && <SchedulerBaseline key={project.id} projectId={project.id} />}
       {project && bootstrap.data && (
-        <section className="settings-section">
+        <section id="team-governance-settings" className="settings-section" aria-label="Squad and governance">
+          <header className="settings-section__heading">
+            <div>
+              <h2>Squad, governance &amp; scheduling</h2>
+              <p>
+                Configure isolated agent membership, release authorization, and concurrency limits for {project.name}.
+              </p>
+            </div>
+          </header>
           <div className="settings-section__body u-stack">
             <ProjectSquadEditor key={project.id} projectId={project.id} bootstrap={bootstrap.data} />
             {!mvpMode && (
-              <ProjectGovernanceEditor key={`gov:${project.id}`} projectId={project.id} bootstrap={bootstrap.data} />
+              <div className="settings-subsection">
+                <ProjectGovernanceEditor key={`gov:${project.id}`} projectId={project.id} bootstrap={bootstrap.data} />
+              </div>
             )}
             {!mvpMode && (
-              <SchedulingPolicyEditor
-                key={`policy:${project.id}`}
-                kind="project"
-                id={project.id}
-                bootstrap={bootstrap.data}
-              />
+              <div className="settings-subsection">
+                <SchedulingPolicyEditor
+                  key={`policy:${project.id}`}
+                  kind="project"
+                  id={project.id}
+                  bootstrap={bootstrap.data}
+                />
+              </div>
             )}
           </div>
         </section>
@@ -264,7 +289,7 @@ export function SettingsPage(): React.ReactNode {
                 </div>
               </div>
               {device.computer_id && (
-                <p className="t-subtle">
+                <p className="t-subtle settings-device__computer-ref">
                   {"Computer: "}
                   {bootstrap.data?.computers.find((computer) => computer.id === device.computer_id)?.display_name ??
                     device.computer_id}
@@ -276,7 +301,7 @@ export function SettingsPage(): React.ReactNode {
                   device.platform === "windows" &&
                   !device.computer_id &&
                   (confirmEnroll === device.id ? (
-                    <div className="u-stack-sm">
+                    <div className="settings-device__confirm u-stack-sm">
                       <p>
                         Enroll {device.display_name || device.id} as an execution computer? Its owner can then start a
                         worker and allow team tasks in their selected folders.
@@ -317,7 +342,7 @@ export function SettingsPage(): React.ReactNode {
                 )}
                 {device.trust === "active" &&
                   (confirmRevoke === device.id ? (
-                    <div className="u-stack-sm">
+                    <div className="settings-device__confirm u-stack-sm">
                       <p>Revoke this device and disconnect its sessions immediately?</p>
                       <div className="action-row">
                         <Button
@@ -351,6 +376,14 @@ export function SettingsPage(): React.ReactNode {
           ))}
         </div>
       </section>
+      <div id="privacy-safety-settings" className="settings-group" aria-label="Privacy, safety and data">
+        <div className="settings-group__label">
+          <span className="t-eyebrow">Privacy, safety &amp; data</span>
+        </div>
+        <AIDataSharingSettings />
+        {!mvpMode && <MyContentReports />}
+        {!mvpMode && canManage && <ContentManagementSettings />}
+      </div>
       <ConnectNodeDialog
         open={connecting}
         onClose={() => setConnecting(false)}

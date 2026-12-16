@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Bot,
@@ -7,15 +7,20 @@ import {
   Hash,
   Inbox,
   LayoutDashboard,
+  Lightbulb,
   Monitor,
   Plus,
   Puzzle,
   Settings2,
   Terminal,
 } from "lucide-react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useApi } from "../app/ApiContext.js";
 import { useMvpMode } from "../app/featureFlags.js";
-import { useProject } from "../app/useProject.js";
+import { queryKeys } from "../app/queryKeys.js";
+import { usePollMs } from "../app/RealtimeContext.js";
 import { useDaemons } from "../app/useDaemons.js";
+import { useProject } from "../app/useProject.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
 import { LogoutButton } from "./LogoutButton.js";
 
@@ -24,33 +29,55 @@ const RESOURCES = [
   { to: "/memory", label: "Memory", icon: Brain },
   { to: "/runs", label: "Run history", icon: Activity },
 ];
-const PROJECT_PATHS = new Set(["/", "/board", "/goals", "/runs", "/release", "/review", "/channels"]);
+const PROJECT_PATHS = new Set(["/", "/board", "/goals", "/runs", "/release", "/review", "/channels", "/ideas"]);
 
 /** Project navigation and registered machine inventory share the bootstrap snapshot. */
 export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.ReactNode {
+  const api = useApi();
   const mvpMode = useMvpMode();
   const { bootstrap, project, projectId, setSelectedProjectId } = useProject();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const data = bootstrap.data;
   const presence = useDaemons({ enabled: !!data });
+  const pollInbox = usePollMs(10000);
+  const inbox = useQuery({
+    queryKey: queryKeys.unifiedInbox,
+    queryFn: () => api.getUnifiedInbox(),
+    enabled: !!data && !mvpMode,
+    refetchInterval: pollInbox,
+    retry: false,
+  });
+  const attentionCount = inbox.data
+    ? inbox.data.counts.decision_needed +
+      inbox.data.counts.verification_failed +
+      inbox.data.counts.ready_for_acceptance +
+      inbox.data.counts.blocker_open
+    : 0;
   const user = data?.user;
   const canManage = user?.role === "owner" || user?.role === "admin";
   const squad = useProjectSquad(projectId, data);
   const instances = squad.instances;
   const computers = data?.computers ?? [];
+  const onlineComputersCount = presence.data
+    ? presence.data.daemons.filter((node) => node.connected && node.status === "online").length
+    : undefined;
+
   function selectProject(id: string): void {
     setSelectedProjectId(id);
     // Keep the user's view, but drop the previous project's task/goal identity.
     navigate(PROJECT_PATHS.has(pathname) ? pathname : "/board");
     onNavigate?.();
   }
+
+  const resourceItems = mvpMode ? RESOURCES : [{ to: "/ideas", label: "Ideas", icon: Lightbulb }, ...RESOURCES];
+
   return (
     <nav className="app-nav" id="primary-navigation" aria-label="Primary">
       <NavLink to="/overview" className="brand" aria-label="ARTOO home" onClick={onNavigate}>
         <span className="brand-mark" aria-hidden="true" />
         <strong>artoo OS</strong>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={13} className="brand-chevron" aria-hidden="true" />
       </NavLink>
       <div className="os-nav-scroll">
         <section className="os-control-plane" aria-label="Control plane">
@@ -67,6 +94,11 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                 >
                   <Inbox size={15} aria-hidden="true" />
                   <span>Inbox</span>
+                  {attentionCount > 0 && (
+                    <span className="os-nav-count os-nav-count--attention" aria-hidden="true">
+                      {attentionCount}
+                    </span>
+                  )}
                 </NavLink>
               </li>
             )}
@@ -89,9 +121,7 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                 <Monitor size={15} aria-hidden="true" />
                 <span>Machines</span>
                 <span className="os-nav-count">
-                  {presence.data
-                    ? `${presence.data.daemons.filter((node) => node.connected && node.status === "online").length}/${computers.length}`
-                    : "—"}
+                  {onlineComputersCount !== undefined ? `${onlineComputersCount}/${computers.length}` : "—"}
                 </span>
               </NavLink>
             </li>
@@ -108,6 +138,7 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
             </li>
           </ul>
         </section>
+
         <section className="os-projects" aria-label="Projects">
           <div className="os-section-label">
             <span>Projects</span>
@@ -133,7 +164,9 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                   aria-pressed={item.id === projectId}
                   onClick={() => selectProject(item.id)}
                 >
-                  <Hash size={15} aria-hidden="true" />
+                  <span className="os-project-icon" aria-hidden="true">
+                    <Hash size={13} />
+                  </span>
                   <span className="os-project-identity">
                     <strong title={item.name}>{item.name}</strong>
                     <small id={`project-workspace-${item.id}`} title={item.default_workspace ?? undefined}>
@@ -152,29 +185,11 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
             </Link>
           )}
         </section>
-        <section className="os-resources" aria-label="Workspace resources">
-          <div className="os-section-label">
-            <span>Workspace tools</span>
-          </div>
-          <ul className="app-nav__links">
-            {RESOURCES.map(({ to, label, icon: ResourceIcon }) => (
-              <li key={to}>
-                <NavLink
-                  to={to}
-                  onClick={onNavigate}
-                  className={({ isActive }) => `os-nav-link${isActive ? " is-active" : ""}`}
-                >
-                  <ResourceIcon size={16} aria-hidden="true" />
-                  <span>{label}</span>
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </section>
+
         <section className="os-squad" aria-label="Agent Squad">
           <div className="os-section-label">
             <span>Agent Squad</span>
-            <span>{squad.squad?.agent_ids.length ?? "—"}</span>
+            <span className="os-nav-count">{squad.squad?.agent_ids.length ?? "—"}</span>
             {projectId && (
               <Link
                 to={`/agents?project=${encodeURIComponent(projectId)}`}
@@ -182,7 +197,7 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                 aria-label="Manage project squad"
                 onClick={onNavigate}
               >
-                <Settings2 size={14} aria-hidden="true" />
+                <Settings2 size={13} aria-hidden="true" />
               </Link>
             )}
           </div>
@@ -200,30 +215,33 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                     <span>{computer.display_name}</span>
                     <small>{members.length}</small>
                   </Link>
-                  {members.map((instance) => {
-                    const agent = data?.agents.find((item) => item.id === instance.agent_id);
-                    return (
-                      <Link
-                        key={instance.id}
-                        to={`/agents?instance=${encodeURIComponent(instance.id)}`}
-                        className="os-squad-agent"
-                        onClick={onNavigate}
-                      >
-                        <span className="os-agent-avatar" aria-hidden="true">
-                          <Bot size={13} />
-                        </span>
-                        <span>
-                          <strong>{agent?.display_name ?? instance.runtime}</strong>
-                          <small>{instance.runtime}</small>
-                        </span>
-                        <span
-                          className="os-status-dot"
-                          data-status={computer.status === "online" ? instance.status : "offline"}
-                          title={computer.status === "online" ? instance.status : "Machine offline"}
-                        />
-                      </Link>
-                    );
-                  })}
+                  <div className="os-squad-tree">
+                    {members.map((instance) => {
+                      const agent = data?.agents.find((item) => item.id === instance.agent_id);
+                      const status = computer.status === "online" ? instance.status : "offline";
+                      return (
+                        <Link
+                          key={instance.id}
+                          to={`/agents?instance=${encodeURIComponent(instance.id)}`}
+                          className="os-squad-agent"
+                          onClick={onNavigate}
+                        >
+                          <span className="os-agent-avatar" aria-hidden="true">
+                            <Bot size={12} />
+                          </span>
+                          <span className="os-squad-agent__meta">
+                            <strong>{agent?.display_name ?? instance.runtime}</strong>
+                            <small className="os-squad-runtime">{instance.runtime}</small>
+                          </span>
+                          <span
+                            className="os-status-dot"
+                            data-status={status}
+                            title={computer.status === "online" ? instance.status : "Machine offline"}
+                          />
+                        </Link>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -236,8 +254,10 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
                 className="os-squad-agent"
                 onClick={onNavigate}
               >
-                <Bot size={13} aria-hidden="true" />
-                <span>
+                <span className="os-agent-avatar os-agent-avatar--muted" aria-hidden="true">
+                  <Bot size={12} />
+                </span>
+                <span className="os-squad-agent__meta">
                   <strong>{agent.display_name}</strong>
                   <small>No scoped execution instance</small>
                 </span>
@@ -246,42 +266,69 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
           {squad.isError && <p className="os-nav-empty">Squad observation unavailable.</p>}
           {data && projectId && squad.squad?.agent_ids.length === 0 && (
             <Link to={`/agents?project=${encodeURIComponent(projectId)}`} className="os-nav-empty" onClick={onNavigate}>
-              No agents assigned. Set up this project's squad.
+              No agents assigned. Set up this project&apos;s squad.
             </Link>
           )}
         </section>
+
+        <section className="os-resources" aria-label="Workspace resources">
+          <div className="os-section-label">
+            <span>Workspace resources</span>
+          </div>
+          <ul className="app-nav__links">
+            {resourceItems.map(({ to, label, icon: ResourceIcon }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  onClick={onNavigate}
+                  className={({ isActive }) => `os-nav-link${isActive ? " is-active" : ""}`}
+                >
+                  <ResourceIcon size={15} aria-hidden="true" />
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
+
       <div className="os-nav-footer">
         <section className="os-fleet" aria-label="Fleet">
           <div className="os-section-label">
             <span>Fleet</span>
-            <span>{computers.length} machines</span>
+            <span className="os-nav-count">
+              {onlineComputersCount !== undefined
+                ? `${onlineComputersCount}/${computers.length} online`
+                : `${computers.length} machines`}
+            </span>
           </div>
-          <div className="os-fleet-list">
-            {computers.map((computer) => {
-              const node = presence.data?.daemons.find((entry) => entry.computer_id === computer.id);
-              const state =
-                computer.status === "disabled"
-                  ? "disabled"
-                  : node
-                    ? node.connected
-                      ? node.status
-                      : "offline"
-                    : "unknown";
-              return (
-                <Link key={computer.id} to="/computers" onClick={onNavigate} className="os-fleet-machine">
-                  <span className="os-status-dot" data-status={state} aria-label={state} />
-                  <span>{computer.display_name}</span>
-                  <small>{state}</small>
-                </Link>
-              );
-            })}
-          </div>
+          {computers.length > 0 && (
+            <div className="os-fleet-list">
+              {computers.slice(0, 4).map((computer) => {
+                const node = presence.data?.daemons.find((entry) => entry.computer_id === computer.id);
+                const state =
+                  computer.status === "disabled"
+                    ? "disabled"
+                    : node
+                      ? node.connected
+                        ? node.status
+                        : "offline"
+                      : "unknown";
+                return (
+                  <Link key={computer.id} to="/computers" onClick={onNavigate} className="os-fleet-machine">
+                    <span className="os-status-dot" data-status={state} aria-label={state} />
+                    <span>{computer.display_name}</span>
+                    <small>{state}</small>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </section>
         <Link to="/computers?connect=1" className="os-connect-button" onClick={onNavigate}>
-          <Terminal size={15} aria-hidden="true" />
-          Connect Local Node
-          <Plus size={14} aria-hidden="true" />
+          <Terminal size={14} aria-hidden="true" />
+          <span>Connect Local Node</span>
+          <Plus size={13} aria-hidden="true" />
         </Link>
         <details className="os-account">
           <summary>
@@ -290,7 +337,7 @@ export function Nav({ onNavigate }: { onNavigate?: () => void } = {}): React.Rea
               <strong>{user?.display_name ?? "Account"}</strong>
               <small>{data?.organization.name ?? "Workspace"}</small>
             </span>
-            <ChevronDown size={14} aria-hidden="true" />
+            <ChevronDown size={13} aria-hidden="true" />
           </summary>
           <div className="os-account-menu">
             <Link to="/settings" onClick={onNavigate}>

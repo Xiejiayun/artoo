@@ -1,34 +1,45 @@
-import { queryKeys } from "../app/queryKeys.js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Flag, Plus, Download, ListChecks, MessageSquare, ArrowRight, Sparkles, ArrowUpRight } from "lucide-react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  PreparedGoalEntryV1Schema,
   canProposePlan,
   canTransitionGoal,
   type Goal,
   type GoalAutomation,
   type Plan,
+  PreparedGoalEntryV1Schema,
 } from "@artoo/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Cpu,
+  Download,
+  Flag,
+  GitBranch,
+  ListChecks,
+  MessageSquare,
+  Plus,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
+import { type DiscussionGoalDraft, readDiscussionGoalDraft } from "../app/discussionGoalDraft.js";
 import { useMvpMode } from "../app/featureFlags.js";
+import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs } from "../app/RealtimeContext.js";
-import { useProject } from "../app/useProject.js";
 import { useSelection } from "../app/SelectionContext.js";
 import { useGoalContext } from "../app/useGoalContext.js";
-import { readDiscussionGoalDraft, type DiscussionGoalDraft } from "../app/discussionGoalDraft.js";
-import { LoadingView } from "./LoadingView.js";
-import { PlanForm } from "./PlanForm.js";
-import { GoalOverview } from "./GoalOverview.js";
-import { newIdempotencyKey } from "../api/idempotency.js";
+import { useProject } from "../app/useProject.js";
 import { Badge, Button, Input, Modal, Select, StatusBadge, Textarea, useToast } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
-import { RoomConversation } from "./RoomConversation.js";
-import { PreparedGoalRequest } from "./PreparedGoalRequest.js";
 import { GoalDiscussion } from "./GoalDiscussion.js";
-import { PlanRevisionDialog } from "./PlanRevisionDialog.js";
+import { GoalOverview } from "./GoalOverview.js";
+import { LoadingView } from "./LoadingView.js";
+import { PlanForm } from "./PlanForm.js";
 import { PlanningStages } from "./PlanningStages.js";
+import { PlanRevisionDialog } from "./PlanRevisionDialog.js";
+import { PreparedGoalRequest } from "./PreparedGoalRequest.js";
+import { RoomConversation } from "./RoomConversation.js";
 import { taskUpdatedLabel } from "./taskPresentation.js";
 import "../ui/work-insights.css";
 
@@ -37,6 +48,23 @@ const lines = (text: string): string[] =>
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+
+function goalStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
+  switch (status) {
+    case "completed":
+      return "success";
+    case "blocked":
+    case "paused":
+      return "warning";
+    case "cancelled":
+      return "danger";
+    case "active":
+    case "running":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
 
 export function GoalsPage(): React.ReactNode {
   const { projectId, bootstrap } = useProject();
@@ -107,13 +135,14 @@ export function GoalsPage(): React.ReactNode {
       <header className="insights-page__header">
         <div>
           <span className="insights-eyebrow">
-            <Flag size={15} aria-hidden="true" /> From an idea to a clear outcome
+            <Flag size={14} aria-hidden="true" /> From an idea to a clear outcome
           </span>
           <h1 className="t-h1">Plan</h1>
           <p>One goal, a shared plan, and a clear next step.</p>
         </div>
         {!entry && !entryError && (
           <Button
+            variant="primary"
             iconLeft={Plus}
             disabled={!projectId || contextLoading}
             onClick={() => {
@@ -195,13 +224,14 @@ export function GoalsPage(): React.ReactNode {
             {matching.map((item) => (
               <button
                 key={item.id}
+                type="button"
                 aria-pressed={item.id === goal?.id}
                 className={item.id === goal?.id ? "is-selected" : ""}
                 onClick={() => selectGoal(item.id)}
               >
                 <strong title={item.title}>{item.title}</strong>
                 <span className="insights-row-meta">
-                  <Badge>{item.status}</Badge>
+                  <Badge tone={goalStatusTone(item.status)}>{item.status.replaceAll("_", " ")}</Badge>
                   <time dateTime={item.updated_at}>{taskUpdatedLabel(item.updated_at)}</time>
                 </span>
               </button>
@@ -210,7 +240,7 @@ export function GoalsPage(): React.ReactNode {
               <p className="insights-help">No goals match this view.</p>
             )}
           </nav>
-          {goal && <GoalDetail key={goal.id} goal={goal} />}
+          {goal ? <GoalDetail key={goal.id} goal={goal} /> : <div />}
         </div>
       )}
     </section>
@@ -391,15 +421,15 @@ function GoalForm({
             : "Describe the outcome first. You can build or discuss the plan after creating this goal."}
         </p>
         {!mvpMode && effectiveMode === "publish" && (
-          <div className="u-stack-sm">
-            <label>
+          <div className="os-checkbox-callout u-stack-sm">
+            <label className="os-checkbox-row">
               <input
                 type="checkbox"
                 checked={sourceHandoff}
                 disabled={mutation.isPending}
                 onChange={(event) => setSourceHandoff(event.target.checked)}
               />
-              Allow ARTOO to divide work across configured computers
+              <span>Allow ARTOO to divide work across configured computers</span>
             </label>
             <p className="insights-help">
               After research is accepted, ARTOO can choose another prepared Windows computer and its agents for the
@@ -418,31 +448,33 @@ function GoalForm({
               onChange={(event) => setCriteria(event.target.value)}
             />
             <details className="insights-disclosure">
-              <summary>Title & time budget · optional</summary>
-              <Input
-                label="Goal title"
-                placeholder="What do you want to achieve?"
-                value={title}
-                maxLength={300}
-                disabled={mutation.isPending}
-                onChange={(event) => {
-                  setCustomTitle(true);
-                  setTitle(event.target.value);
-                }}
-              />
-              <Input
-                label="Time budget (minutes, optional)"
-                type="number"
-                min="1"
-                step="1"
-                value={minutes}
-                disabled={mutation.isPending}
-                onChange={(event) => setMinutes(event.target.value)}
-              />
-              <p className="insights-help">
-                The title is filled from your objective. Cost budgets are unavailable until runtimes report reliable
-                usage costs.
-              </p>
+              <summary>Title &amp; time budget · optional</summary>
+              <div className="u-stack-sm">
+                <Input
+                  label="Goal title"
+                  placeholder="What do you want to achieve?"
+                  value={title}
+                  maxLength={300}
+                  disabled={mutation.isPending}
+                  onChange={(event) => {
+                    setCustomTitle(true);
+                    setTitle(event.target.value);
+                  }}
+                />
+                <Input
+                  label="Time budget (minutes, optional)"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={minutes}
+                  disabled={mutation.isPending}
+                  onChange={(event) => setMinutes(event.target.value)}
+                />
+                <p className="insights-help">
+                  The title is filled from your objective. Cost budgets are unavailable until runtimes report reliable
+                  usage costs.
+                </p>
+              </div>
             </details>
           </>
         )}
@@ -547,9 +579,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
         <span className="insights-eyebrow">Outcome</span>
         <div className="action-row">
           <h2>{goal.title}</h2>
-          <Badge tone={goal.status === "completed" ? "success" : goal.status === "blocked" ? "warning" : "neutral"}>
-            {goal.status}
-          </Badge>
+          <Badge tone={goalStatusTone(goal.status)}>{goal.status}</Badge>
         </div>
         {goal.objective !== goal.title && (
           <details className="delivery-objective">
@@ -561,17 +591,19 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
       <GoalOverview goal={goal} automation={automation.data?.automation} plans={plans.data?.plans} />
       <PlanningStages goal={goal} plans={plans.data?.plans} automatic={autonomous} />
       <div className="cowork-goal-views" role="group" aria-label="Goal workspace">
-        <Button aria-pressed={view === "plan"} onClick={() => setView("plan")}>
-          Plan & dependencies
+        <Button size="sm" variant="ghost" aria-pressed={view === "plan"} onClick={() => setView("plan")}>
+          Plan &amp; dependencies
         </Button>
-        <Button aria-pressed={view === "team"} onClick={() => setView("team")}>
-          Team conversation & handoffs
+        <Button size="sm" variant="ghost" aria-pressed={view === "team"} onClick={() => setView("team")}>
+          Team conversation &amp; handoffs
         </Button>
-        <Link to={`/board?goal=${encodeURIComponent(goal.id)}`}>Team board ↗</Link>
-        <Link to={`/agents?project=${encodeURIComponent(goal.project_id)}`}>Configure squad ↗</Link>
+        <div className="cowork-goal-views__links">
+          <Link to={`/board?goal=${encodeURIComponent(goal.id)}`}>Team board ↗</Link>
+          <Link to={`/agents?project=${encodeURIComponent(goal.project_id)}`}>Configure squad ↗</Link>
+        </div>
       </div>
       {view === "team" && (
-        <section className="cowork-goal-team" aria-label="Shared team workspace">
+        <section className="cowork-goal-team u-stack-sm" aria-label="Shared team workspace">
           <h3>
             <MessageSquare size={16} aria-hidden="true" />
             Shared goal context
@@ -583,7 +615,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
           {goal.room_id ? (
             <RoomConversation key={goal.room_id} roomId={goal.room_id} projectId={goal.project_id} goalId={goal.id} />
           ) : (
-            <p>This goal has no shared conversation room.</p>
+            <p className="insights-help">This goal has no shared conversation room.</p>
           )}
         </section>
       )}
@@ -592,29 +624,33 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
         {automation.data?.automation && <AutonomousProgress goal={goal} automation={automation.data.automation} />}
         <details className="delivery-criteria">
           <summary>
-            <ListChecks size={16} aria-hidden="true" /> Success criteria <span>{goal.acceptance_criteria.length}</span>
+            <ListChecks size={15} aria-hidden="true" /> Success criteria <span>{goal.acceptance_criteria.length}</span>
           </summary>
           <section className="insights-criteria" aria-label="Goal acceptance criteria">
-            <ul>
-              {goal.acceptance_criteria.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-            </ul>
+            {goal.acceptance_criteria.length === 0 ? (
+              <p className="insights-help">Managed by configured verification profile.</p>
+            ) : (
+              <ul>
+                {goal.acceptance_criteria.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            )}
           </section>
         </details>
         <div className="action-row insights-goal-actions" id="goal-controls">
           {(canTransitionGoal(goal.status, "pause") || (autonomous && goal.status === "draft")) && (
-            <Button disabled={action.isPending} onClick={() => action.mutate("pause")}>
+            <Button size="sm" disabled={action.isPending} onClick={() => action.mutate("pause")}>
               Pause goal
             </Button>
           )}
           {canTransitionGoal(goal.status, "resume") && (
-            <Button disabled={action.isPending} onClick={() => action.mutate("resume")}>
+            <Button size="sm" variant="primary" disabled={action.isPending} onClick={() => action.mutate("resume")}>
               Resume goal
             </Button>
           )}
           {canTransitionGoal(goal.status, "cancel") && (
-            <Button variant="danger" disabled={action.isPending} onClick={() => setConfirmCancel(true)}>
+            <Button size="sm" variant="danger" disabled={action.isPending} onClick={() => setConfirmCancel(true)}>
               Cancel goal
             </Button>
           )}
@@ -632,13 +668,15 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
           </p>
         )}
         {confirmCancel && (
-          <div className="product-card">
+          <div className="os-confirm-banner">
             <p>Cancel this goal and its remaining work?</p>
             <div className="action-row">
-              <Button variant="danger" loading={action.isPending} onClick={() => action.mutate("cancel")}>
+              <Button size="sm" variant="danger" loading={action.isPending} onClick={() => action.mutate("cancel")}>
                 Confirm cancel goal
               </Button>
-              <Button onClick={() => setConfirmCancel(false)}>Keep goal</Button>
+              <Button size="sm" onClick={() => setConfirmCancel(false)}>
+                Keep goal
+              </Button>
             </div>
           </div>
         )}
@@ -647,12 +685,14 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
           <div className="insights-section-heading">
             <h3>Plans</h3>
             <Badge>{plans.data?.plans.length ?? 0}</Badge>
+            {manual && canProposePlan(goal.status, !!goal.current_plan_id) && (
+              <Button size="sm" variant={proposing ? "secondary" : "primary"} onClick={() => setProposing(!proposing)}>
+                {proposing ? "Close plan editor" : "Propose plan"}
+              </Button>
+            )}
           </div>
           <ActionError error={plans.error} />
           {plans.isLoading && <LoadingView label="Loading plans…" />}
-          {manual && canProposePlan(goal.status, !!goal.current_plan_id) && (
-            <Button onClick={() => setProposing(!proposing)}>{proposing ? "Close plan editor" : "Propose plan"}</Button>
-          )}
           {goal.current_plan_id && (goal.status === "paused" || goal.status === "blocked") && (
             <p className="t-subtle">
               To replace a plan, pause the goal and stop its active runs first. Accepted replacement tasks remain paused
@@ -669,7 +709,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
             />
           )}
           {plans.data?.plans.length === 0 && (
-            <p>
+            <p className="os-empty-inline">
               {autonomous
                 ? "The plan will appear here when agent planning finishes."
                 : "No plan proposed. Add tasks and acceptance criteria, then review the plan before creating its tasks."}
@@ -677,12 +717,16 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
           )}
           {plans.data?.plans.map((plan) => (
             <article key={plan.id} className="insights-plan u-stack-sm">
-              <div className="action-row">
-                <h4>Plan {plan.version}</h4>
-                <Badge tone={plan.status === "accepted" ? "success" : plan.status === "proposed" ? "info" : "neutral"}>
-                  {plan.status}
-                </Badge>
-                <span className="insights-help">{plan.task_specs.length} tasks</span>
+              <div className="insights-plan__header">
+                <div className="u-inline">
+                  <h4>Plan {plan.version}</h4>
+                  <Badge
+                    tone={plan.status === "accepted" ? "success" : plan.status === "proposed" ? "info" : "neutral"}
+                  >
+                    {plan.status}
+                  </Badge>
+                </div>
+                <span className="ui-code-chip">{plan.task_specs.length} tasks</span>
               </div>
               <p className="insights-prose">{plan.rationale}</p>
               <ol className="insights-plan-tasks">
@@ -694,35 +738,43 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
                     <details className="delivery-plan-task">
                       <summary>
                         <strong>{spec.title}</strong>
-                        {spec.development_stage && <Badge>{stageLabels[spec.development_stage]}</Badge>}
+                        {spec.development_stage && <Badge tone="accent">{stageLabels[spec.development_stage]}</Badge>}
+                        {spec.dependencies.length > 0 && (
+                          <span className="delivery-plan-task__dep-pill">
+                            <GitBranch size={11} aria-hidden="true" /> {spec.dependencies.length}
+                          </span>
+                        )}
                         <span>{spec.acceptance_criteria.length} checks</span>
                       </summary>
-                      {spec.description && <p>{spec.description}</p>}
-                      <ul>
-                        {spec.acceptance_criteria.map((criterion, j) => (
-                          <li key={j}>{criterion}</li>
-                        ))}
-                      </ul>
-                      {spec.dependencies.length > 0 && (
-                        <p className="insights-dependency">
-                          Depends on:{" "}
-                          {spec.dependencies
-                            .map((dep) => plan.task_specs[Number(dep.ref)]?.title ?? dep.ref)
-                            .join(", ")}
-                        </p>
-                      )}
+                      <div className="delivery-plan-task__body u-stack-sm">
+                        {spec.description && <p>{spec.description}</p>}
+                        <ul>
+                          {spec.acceptance_criteria.map((criterion, j) => (
+                            <li key={j}>{criterion}</li>
+                          ))}
+                        </ul>
+                        {spec.dependencies.length > 0 && (
+                          <p className="insights-dependency">
+                            Depends on:{" "}
+                            {spec.dependencies
+                              .map((dep) => plan.task_specs[Number(dep.ref)]?.title ?? dep.ref)
+                              .join(", ")}
+                          </p>
+                        )}
+                      </div>
                     </details>
                   </li>
                 ))}
               </ol>
               {manual && plan.status === "proposed" && (
-                <div className="action-row">
+                <div className="action-row insights-plan__actions">
                   {canProposePlan(goal.status, !!goal.current_plan_id) && (
-                    <Button disabled={planAction.isPending} onClick={() => setEditingPlan(plan)}>
+                    <Button size="sm" disabled={planAction.isPending} onClick={() => setEditingPlan(plan)}>
                       Edit as new proposal
                     </Button>
                   )}
                   <Button
+                    size="sm"
                     variant="primary"
                     disabled={planAction.isPending}
                     onClick={() => planAction.mutate({ id: plan.id, name: "accept" })}
@@ -730,6 +782,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
                     Accept plan and create tasks
                   </Button>
                   <Button
+                    size="sm"
                     disabled={planAction.isPending}
                     onClick={() => planAction.mutate({ id: plan.id, name: "reject" })}
                   >
@@ -743,7 +796,7 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
         {manual && <GoalDiscussion goal={goal} />}
         <details className="os-goal-history">
           <summary>
-            Checkpoints & evidence <span>{checkpoints.data?.checkpoints.length ?? 0} checkpoints</span>
+            Checkpoints &amp; evidence <span>{checkpoints.data?.checkpoints.length ?? 0} checkpoints</span>
           </summary>
           <section className="u-stack-sm insights-checkpoints" aria-label="Checkpoints">
             <p className="insights-help">
@@ -752,24 +805,30 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
             </p>
             <div className="action-row">
               {goal.current_plan_id && (
-                <Button disabled={action.isPending} onClick={() => action.mutate("reconcile")}>
+                <Button size="sm" disabled={action.isPending} onClick={() => action.mutate("reconcile")}>
                   Refresh from checkpoint
                 </Button>
               )}
-              <Button variant="ghost" iconLeft={Download} loading={audit.isPending} onClick={() => audit.mutate()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                iconLeft={Download}
+                loading={audit.isPending}
+                onClick={() => audit.mutate()}
+              >
                 Export goal evidence
               </Button>
             </div>
             <ActionError error={checkpoints.error} />
             {checkpoints.isLoading && <LoadingView label="Loading checkpoints…" shape="list" />}
-            {checkpoints.data?.checkpoints.length === 0 && <p>No checkpoints yet.</p>}
+            {checkpoints.data?.checkpoints.length === 0 && <p className="insights-help">No checkpoints yet.</p>}
             {checkpoints.data?.checkpoints.map((checkpoint) => (
               <details className="insights-disclosure" key={checkpoint.id}>
                 <summary>
                   {checkpoint.type.replaceAll("_", " ")} · {new Date(checkpoint.created_at).toLocaleString()}
                 </summary>
                 <p>{checkpoint.summary}</p>
-                <p>
+                <p className="t-tabular insights-help">
                   {checkpoint.state_refs.active_runs.length} active runs · {checkpoint.state_refs.open_blockers.length}{" "}
                   blockers · {checkpoint.state_refs.pending_approvals.length} approvals at this checkpoint
                 </p>
@@ -811,6 +870,24 @@ function GoalDetail({ goal }: { goal: Goal }): React.ReactNode {
 
 const stageLabels = { research: "Research", design: "Design", implementation: "Implementation", validation: "Testing" };
 
+function automationBadgeTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
+  switch (status) {
+    case "completed":
+      return "success";
+    case "waiting":
+    case "paused":
+      return "warning";
+    case "failed":
+      return "danger";
+    case "planning":
+    case "running":
+    case "executing":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
 function AutonomousProgress({ goal, automation }: { goal: Goal; automation: GoalAutomation }): React.ReactNode {
   const api = useApi();
   const mvpMode = useMvpMode();
@@ -840,18 +917,27 @@ function AutonomousProgress({ goal, automation }: { goal: Goal; automation: Goal
     const agent = bootstrap.data?.agents.find((item) => item.id === instance?.agent_id);
     return agent?.display_name ?? instance?.runtime ?? "Assigned agent";
   };
+  const effectiveStatus = goal.status === "paused" ? "paused" : automation.status;
   return (
-    <section className="product-card u-stack-sm" aria-label="Autonomous progress">
-      <div className="action-row">
-        <strong>{automation.execution_mode === "agent_team" ? "Agent Team" : "Autonomous development"}</strong>
-        <Badge>{goal.status === "paused" ? "paused" : automation.status}</Badge>
+    <section className="product-card os-autonomous-card u-stack-sm" aria-label="Autonomous progress">
+      <div className="os-autonomous-card__head">
+        <div className="u-inline">
+          <Cpu size={15} aria-hidden="true" />
+          <strong>{automation.execution_mode === "agent_team" ? "Agent Team" : "Autonomous development"}</strong>
+        </div>
+        <Badge
+          tone={automationBadgeTone(effectiveStatus)}
+          pulse={["planning", "running", "executing"].includes(effectiveStatus)}
+        >
+          {effectiveStatus}
+        </Badge>
       </div>
       {automation.source_handoff?.mode === "automatic" && (
         <p className="insights-help" aria-label="Cross-computer authorization">
           Cross-computer work is allowed for this goal. ARTOO selects a destination after the required checks pass.
         </p>
       )}
-      <p>
+      <p className="os-autonomous-card__summary">
         {automation.app_publication
           ? "ARTOO manages development, independent review and local application publication. Publication history and current availability appear below."
           : published
@@ -863,11 +949,12 @@ function AutonomousProgress({ goal, automation }: { goal: Goal; automation: Goal
               : "ARTOO manages the plan, task execution and acceptance checks. You can pause or cancel at any time."}
       </p>
       {automation.team && (
-        <div aria-label="Team responsibilities">
+        <div className="os-team-responsibilities" aria-label="Team responsibilities">
           <ul>
             {automation.team.members.map((member) => (
               <li key={member.stage}>
-                <strong>{stageLabels[member.stage]}</strong> · {name(member.agent_instance_id)}
+                <strong>{stageLabels[member.stage]}</strong>
+                <span>{name(member.agent_instance_id)}</span>
               </li>
             ))}
           </ul>
@@ -882,7 +969,7 @@ function AutonomousProgress({ goal, automation }: { goal: Goal; automation: Goal
             Publication details{" "}
             <span>{health?.state ?? (published ? "published" : (publication?.status ?? "pending"))}</span>
           </summary>
-          <div aria-label="Product publication">
+          <div className="u-stack-sm" aria-label="Product publication">
             <strong>Publication</strong>
             <p role="status">
               {health?.state === "rolled_back"
@@ -919,18 +1006,23 @@ function AutonomousProgress({ goal, automation }: { goal: Goal; automation: Goal
               </p>
             )}
             {link && (
-              <a href={link} target="_blank" rel="noopener noreferrer">
+              <a className="os-primary-link" href={link} target="_blank" rel="noopener noreferrer">
                 Open published product
+                <ArrowUpRight size={14} aria-hidden="true" />
               </a>
             )}
             {(health?.reason ?? publication?.receipt?.reason) && (
-              <p>{health?.reason ?? publication?.receipt?.reason}</p>
+              <p className="os-release-reason">{health?.reason ?? publication?.receipt?.reason}</p>
             )}
             <ActionError error={release.error} />
           </div>
         </details>
       )}
-      {automation.last_error && <p role="status">{automation.last_error}</p>}
+      {automation.last_error && (
+        <p className="os-automation-error" role="status">
+          {automation.last_error}
+        </p>
+      )}
       {!mvpMode && automation.app_publication && <ApplicationPublicationProgress goalId={goal.id} />}
     </section>
   );
@@ -1042,8 +1134,16 @@ export function ApplicationPublicationProgress({ goalId }: { goalId: string }): 
     }
   }
   return (
-    <section className="u-stack-sm" aria-label="Application publication">
-      <strong>Application publication</strong>
+    <section className="os-local-app-publication u-stack-sm" aria-label="Application publication">
+      <div className="u-inline-between">
+        <strong>Application publication</strong>
+        <Badge
+          tone={state === "healthy" ? "success" : state === "unknown" ? "warning" : "neutral"}
+          pulse={state === "healthy"}
+        >
+          {state.replaceAll("-", " ")}
+        </Badge>
+      </div>
       <p aria-label="Publication history">
         {published ? (
           <>
@@ -1082,18 +1182,21 @@ export function ApplicationPublicationProgress({ goalId }: { goalId: string }): 
         This application runs on the publishing computer within its configured time and request limits. Continuous
         hosting and recovery after failure are unavailable.
       </p>
-      {link && (
-        <a href={link} target="_blank" rel="noopener noreferrer">
-          Open local application
-        </a>
-      )}
-      {publication && !closed && (
-        <Button disabled={stop.isPending} loading={stop.isPending} onClick={() => stop.mutate()}>
-          Stop application
-        </Button>
-      )}
+      <div className="action-row">
+        {link && (
+          <a className="os-primary-link" href={link} target="_blank" rel="noopener noreferrer">
+            Open local application
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+        )}
+        {publication && !closed && (
+          <Button size="sm" disabled={stop.isPending} loading={stop.isPending} onClick={() => stop.mutate()}>
+            Stop application
+          </Button>
+        )}
+      </div>
       {(receipt?.outcome === "failed" ? receipt.reason : report?.reason) && (
-        <p>{receipt?.outcome === "failed" ? receipt.reason : report?.reason}</p>
+        <p className="os-release-reason">{receipt?.outcome === "failed" ? receipt.reason : report?.reason}</p>
       )}
       <ActionError error={stop.error ?? publicationQuery.error} />
     </section>

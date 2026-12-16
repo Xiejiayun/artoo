@@ -1,13 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePollMs } from "../app/RealtimeContext.js";
-import { useState } from "react";
-import { Users, Sparkles } from "lucide-react";
 import { canProposePlan, type Goal, type StartDiscussionRequest } from "@artoo/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles, Users } from "lucide-react";
+import { useState } from "react";
+import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
+import { usePollMs, useSubscription } from "../app/RealtimeContext.js";
 import { useProjectSquad } from "../app/useProjectSquad.js";
-import { useSubscription } from "../app/RealtimeContext.js";
-import { newIdempotencyKey } from "../api/idempotency.js";
 import { Badge, Button, Input, Select } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 import { RoomConversation } from "./RoomConversation.js";
@@ -76,7 +75,7 @@ export function GoalDiscussion({ goal }: { goal: Goal }): React.ReactNode {
   return (
     <section className="insights-agent-planning u-stack" aria-label="Agent planning">
       <div className="insights-section-heading">
-        <Users size={17} aria-hidden="true" />
+        <Users size={16} aria-hidden="true" />
         <h3>Agent planning</h3>
       </div>
       <p className="insights-help">
@@ -160,7 +159,9 @@ export function GoalDiscussion({ goal }: { goal: Goal }): React.ReactNode {
                 );
               })}
               {instances.length < 2 && (
-                <p>Assign at least two agent instances to this project's squad to start a discussion.</p>
+                <p className="insights-help">
+                  Assign at least two agent instances to this project&apos;s squad to start a discussion.
+                </p>
               )}
               <div className="insights-two-fields">
                 <Input
@@ -225,18 +226,31 @@ export function GoalDiscussion({ goal }: { goal: Goal }): React.ReactNode {
           </form>
         </details>
       )}
-      {sessions.isLoading && <p role="status">Loading discussions…</p>}
+      {sessions.isLoading && (
+        <p className="insights-help" role="status">
+          Loading discussions…
+        </p>
+      )}
       {sessions.data?.discussions.map((discussion) => (
         <article className="insights-discussion-session u-stack-sm" key={discussion.id}>
           <div className="action-row">
             <strong>Discussion · {new Date(discussion.created_at).toLocaleString()}</strong>
             <Badge
-              tone={discussion.status === "ready" ? "success" : discussion.status === "failed" ? "warning" : "neutral"}
+              tone={
+                discussion.status === "ready"
+                  ? "success"
+                  : discussion.status === "failed"
+                    ? "warning"
+                    : discussion.status === "running"
+                      ? "info"
+                      : "neutral"
+              }
+              pulse={discussion.status === "running"}
             >
               {discussion.status}
             </Badge>
           </div>
-          <p role="status">
+          <p className="insights-help t-tabular" role="status">
             {discussion.current_step} of {discussion.total_steps} contributions completed · {discussion.rounds} rounds ·{" "}
             {discussion.max_minutes} minute limit
           </p>
@@ -245,9 +259,11 @@ export function GoalDiscussion({ goal }: { goal: Goal }): React.ReactNode {
             value={discussion.current_step}
             max={Math.max(1, discussion.total_steps)}
           />
-          {discussion.error && <p>{discussion.error}</p>}
+          {discussion.error && <p className="os-release-reason">{discussion.error}</p>}
           {discussion.status === "stopping" && (
-            <p>Stopping the active agent. Waiting for its daemon to confirm the process has exited.</p>
+            <p className="insights-help">
+              Stopping the active agent. Waiting for its daemon to confirm the process has exited.
+            </p>
           )}
           <div className="action-row">
             <Button size="sm" onClick={() => setOpenThread(openThread === discussion.id ? null : discussion.id)}>
@@ -273,7 +289,7 @@ export function GoalDiscussion({ goal }: { goal: Goal }): React.ReactNode {
                 Create plan proposal
               </Button>
             )}
-            {discussion.plan_id && <span>A plan proposal is available in Plans below.</span>}
+            {discussion.plan_id && <span className="insights-help">A plan proposal is available in Plans below.</span>}
           </div>
           {openThread === discussion.id && (
             <RoomConversation

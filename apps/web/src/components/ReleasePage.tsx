@@ -1,21 +1,21 @@
-import { queryKeys } from "../app/queryKeys.js";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { ArrowUpRight, Check, Clock3, FileCheck2, Rocket, ShieldCheck, X } from "lucide-react";
 import type { Goal, ProductRelease } from "@artoo/domain";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, Check, Clock3, FileCheck2, Minus, Rocket, RotateCcw, ShieldCheck, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
+import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs } from "../app/RealtimeContext.js";
-import { useProject } from "../app/useProject.js";
 import { useGoalContext } from "../app/useGoalContext.js";
+import { useProject } from "../app/useProject.js";
 import { Badge, Button, EmptyState } from "../ui/index.js";
-import { LoadingView } from "./LoadingView.js";
 import { ActionError } from "./ActionError.js";
 import { ApplicationPublicationProgress } from "./GoalsPage.js";
 import { LiveDeploymentPanel } from "./LiveDeploymentPanel.js";
+import { LoadingView } from "./LoadingView.js";
 
 /** A release is backed by executor evidence, never inferred from completed tasks. */
 export function ReleasePage(): React.ReactNode {
-  const { bootstrap, projectId } = useProject();
+  const { bootstrap, project, projectId } = useProject();
   const {
     goals,
     items,
@@ -32,7 +32,7 @@ export function ReleasePage(): React.ReactNode {
         <div>
           <span className="os-eyebrow">
             <Rocket size={14} aria-hidden="true" />
-            Deliver with confidence
+            Deliver with confidence{project?.name ? ` · ${project.name}` : ""}
           </span>
           <h1>Release</h1>
           <p>Verified output, publication checks, and the latest reported health.</p>
@@ -72,9 +72,11 @@ export function ReleasePage(): React.ReactNode {
         />
       )}
       {requested && goals.isSuccess && !selected && !contextLoading && !contextError && (
-        <p role="status">
+        <p className="os-draft-notice" role="status">
           This goal is unavailable in the selected project.{" "}
-          <Button onClick={() => selectGoal(null)}>Show project goals</Button>
+          <Button size="sm" onClick={() => selectGoal(null)}>
+            Show project goals
+          </Button>
         </p>
       )}
       {selected && (
@@ -146,6 +148,7 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
         ? "Published"
         : (release?.status.replaceAll("_", " ") ?? "Not published");
   const checkPassed = checks.length > 0 && checks.every((check) => check.passed);
+  const isHealthyLive = !releaseQuery.isError && published && (!health || health.state === "healthy");
   const tone = releaseQuery.isError
     ? "warning"
     : health && health.state !== "healthy"
@@ -168,12 +171,27 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
       <section className="os-card os-release-overview" aria-label="Publication overview">
         <div className="os-release-overview__top">
           <span className="os-feature-icon">
-            <Rocket size={22} aria-hidden="true" />
+            <Rocket size={20} aria-hidden="true" />
           </span>
-          <Badge tone={tone}>{status}</Badge>
+          <Badge tone={tone} pulse={isHealthyLive}>
+            {status}
+          </Badge>
         </div>
         <h2>{goal.title}</h2>
         <p>{goal.objective}</p>
+        {release && (
+          <div className="os-release-provenance-chips">
+            <span className="ui-code-chip" title={`Release ID: ${release.id}`}>
+              rel:{release.id}
+            </span>
+            <span className="ui-code-chip" title={`Profile: ${release.request.release_profile_id}`}>
+              profile:{release.request.release_profile_id}
+            </span>
+            <span className="ui-code-chip" title={`Artifact digest: ${release.request.subject_digest}`}>
+              {release.request.subject_digest.slice(0, 19)}…
+            </span>
+          </div>
+        )}
         {!release && releaseQuery.isSuccess && !automation.data?.automation?.app_publication && (
           <p className="os-release-note">
             {automation.data?.automation?.release_profile_id
@@ -200,6 +218,7 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
         <ActionError error={automation.error ?? releaseQuery.error} />
         {(automation.error || releaseQuery.error) && (
           <Button
+            size="sm"
             onClick={() => {
               void automation.refetch();
               void releaseQuery.refetch();
@@ -219,50 +238,52 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
           <ShieldCheck size={16} aria-hidden="true" />
           <h3>Release checks</h3>
         </div>
-        <Gate
-          label="Verified version"
-          detail={
-            release
-              ? "The request names an immutable verified artifact."
-              : "No immutable release artifact is recorded here. Goal completion alone does not establish verification."
-          }
-          state={release ? "passed" : unconfigured ? "unrecorded" : "pending"}
-        />
-        <Gate
-          label="Publication receipt"
-          detail={
-            published
-              ? "The executor confirmed publication."
-              : receipt
-                ? `Executor result: ${receipt.outcome.replaceAll("_", " ")}.`
-                : unconfigured
-                  ? "Static publishing was not configured for this goal."
-                  : "Waiting for the publishing executor."
-          }
-          state={published ? "passed" : receipt ? "failed" : unconfigured ? "unconfigured" : "pending"}
-        />
-        <Gate
-          label="Endpoint health"
-          detail={
-            checks.length
-              ? `${checks.filter((check) => check.passed).length} of ${checks.length} ${health ? "latest" : "publication-time"} checks passed.`
-              : unconfigured
-                ? "Endpoint checks start after a publication is requested."
-                : "No endpoint measurement received."
-          }
-          state={checks.length ? (checkPassed ? "passed" : "failed") : unconfigured ? "not_applicable" : "pending"}
-        />
-        {release?.request.acceptance_binding && (
+        <div className="os-release-gate-list">
           <Gate
-            label="Publication acceptance"
+            label="Verified version"
             detail={
-              receipt?.acceptance
-                ? `${receipt.acceptance.settled_criteria.length} configured criteria satisfied at publication time.`
-                : "Configured publication criteria are still pending."
+              release
+                ? "The request names an immutable verified artifact."
+                : "No immutable release artifact is recorded here. Goal completion alone does not establish verification."
             }
-            state={receipt?.acceptance ? "passed" : "pending"}
+            state={release ? "passed" : unconfigured ? "unrecorded" : "pending"}
           />
-        )}
+          <Gate
+            label="Publication receipt"
+            detail={
+              published
+                ? "The executor confirmed publication."
+                : receipt
+                  ? `Executor result: ${receipt.outcome.replaceAll("_", " ")}.`
+                  : unconfigured
+                    ? "Static publishing was not configured for this goal."
+                    : "Waiting for the publishing executor."
+            }
+            state={published ? "passed" : receipt ? "failed" : unconfigured ? "unconfigured" : "pending"}
+          />
+          <Gate
+            label="Endpoint health"
+            detail={
+              checks.length
+                ? `${checks.filter((check) => check.passed).length} of ${checks.length} ${health ? "latest" : "publication-time"} checks passed.`
+                : unconfigured
+                  ? "Endpoint checks start after a publication is requested."
+                  : "No endpoint measurement received."
+            }
+            state={checks.length ? (checkPassed ? "passed" : "failed") : unconfigured ? "not_applicable" : "pending"}
+          />
+          {release?.request.acceptance_binding && (
+            <Gate
+              label="Publication acceptance"
+              detail={
+                receipt?.acceptance
+                  ? `${receipt.acceptance.settled_criteria.length} configured criteria satisfied at publication time.`
+                  : "Configured publication criteria are still pending."
+              }
+              state={receipt?.acceptance ? "passed" : "pending"}
+            />
+          )}
+        </div>
       </section>
       {checks.length > 0 && (
         <section className="os-card" aria-label="Endpoint measurements">
@@ -273,7 +294,7 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
           <div className="os-measurements">
             {checks.map((check) => (
               <div key={check.path}>
-                <code>{check.path}</code>
+                <code className="ui-code-chip">{check.path}</code>
                 <Badge tone={check.passed ? "success" : "danger"}>{check.status_code ?? "No response"}</Badge>
                 <time dateTime={check.checked_at}>{new Date(check.checked_at).toLocaleString()}</time>
               </div>
@@ -309,7 +330,11 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
               </div>
             )}
             <div>
-              <dt>Recovery</dt>
+              <dt>
+                <span className="u-inline">
+                  <RotateCcw size={12} aria-hidden="true" /> Recovery
+                </span>
+              </dt>
               <dd>
                 {(health?.recovery_checks ?? receipt?.recovery_checks)?.length
                   ? `${(health?.recovery_checks ?? receipt?.recovery_checks)?.filter((check) => check.passed).length} recovery checks passed`
@@ -322,19 +347,19 @@ function ReleaseDetail({ goal }: { goal: Goal }): React.ReactNode {
             <dl>
               <dt>Release</dt>
               <dd>
-                <code>{release.id}</code>
+                <code className="ui-code-chip">{release.id}</code>
               </dd>
               <dt>Publishing profile</dt>
               <dd>
-                <code>{release.request.release_profile_id}</code>
+                <code className="ui-code-chip">{release.request.release_profile_id}</code>
               </dd>
               <dt>Verified artifact</dt>
               <dd>
-                <code>{release.request.subject_digest}</code>
+                <code className="ui-code-chip">{release.request.subject_digest}</code>
               </dd>
               <dt>Verification request</dt>
               <dd>
-                <code>{release.request.verification_request_id}</code>
+                <code className="ui-code-chip">{release.request.verification_request_id}</code>
               </dd>
             </dl>
           </details>
@@ -364,13 +389,21 @@ function Gate({
   return (
     <div className="os-release-gate" data-state={state}>
       <span className="os-gate-icon" aria-hidden="true">
-        {state === "passed" ? <Check size={14} /> : state === "failed" ? <X size={14} /> : <Clock3 size={14} />}
+        {state === "passed" ? (
+          <Check size={14} />
+        ) : state === "failed" ? (
+          <X size={14} />
+        ) : state === "pending" ? (
+          <Clock3 size={14} />
+        ) : (
+          <Minus size={14} />
+        )}
       </span>
       <div>
         <strong>{label}</strong>
         <p>{detail}</p>
       </div>
-      <span>{labels[state]}</span>
+      <span className="os-gate-pill">{labels[state]}</span>
     </div>
   );
 }

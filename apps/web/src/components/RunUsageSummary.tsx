@@ -15,8 +15,9 @@ export function RunUsageSummary({ run }: { run: Run }): React.ReactNode {
     queryFn: () => api.getRunUsage(run.id),
     refetchInterval: ["completed", "failed", "cancelled"].includes(run.status) ? false : poll8s,
   });
-  if (result.isLoading) return <p className="t-subtle">Loading usage…</p>;
-  if (result.error) return <p className="t-subtle">Usage unavailable: could not sync with the server.</p>;
+  if (result.isLoading) return <p className="run-usage-state t-subtle">Loading usage…</p>;
+  if (result.error)
+    return <p className="run-usage-state t-subtle">Usage unavailable: could not sync with the server.</p>;
   const usage = result.data?.usage;
   const count = (value: number | null | undefined): string => (value == null ? "unavailable" : value.toLocaleString());
   const cost =
@@ -26,32 +27,32 @@ export function RunUsageSummary({ run }: { run: Run }): React.ReactNode {
           usage.cost_usd,
         );
   return (
-    <>
+    <div className="run-usage-card">
       <dl className="run-usage" aria-label="Run usage" aria-describedby={descriptionId}>
         <div>
           <dt>Input tokens</dt>
-          <dd>{count(usage?.input_tokens)}</dd>
+          <dd className="t-tabular">{count(usage?.input_tokens)}</dd>
         </div>
         <div>
           <dt>Output tokens</dt>
-          <dd>{count(usage?.output_tokens)}</dd>
+          <dd className="t-tabular">{count(usage?.output_tokens)}</dd>
         </div>
         <div>
           <dt>Cached input</dt>
-          <dd>{count(usage?.cached_input_tokens)}</dd>
+          <dd className="t-tabular">{count(usage?.cached_input_tokens)}</dd>
         </div>
         <div>
           <dt>Reported cost</dt>
-          <dd>{cost}</dd>
+          <dd className="t-tabular">{cost}</dd>
         </div>
       </dl>
-      <details className="t-subtle">
+      <details className="run-usage-limits t-subtle">
         <summary>Cost reporting limits</summary>
         <p id={descriptionId}>
           Runtime-reported usage. Costs may be estimates and include earlier session activity. Billing accuracy and Goal
           totals are unverified.
         </p>
       </details>
-    </>
+    </div>
   );
 }

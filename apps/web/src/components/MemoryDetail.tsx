@@ -18,13 +18,7 @@ interface MemoryDetailProps {
  *  timestamps — plus the curation actions valid for its status. Accept/Reject are
  *  only offered for `proposed`; Supersede only for `accepted` (it creates a new
  *  accepted replacement and retires this row). */
-export function MemoryDetail({
-  memory,
-  busy,
-  onAccept,
-  onReject,
-  onSupersede,
-}: MemoryDetailProps): React.ReactNode {
+export function MemoryDetail({ memory, busy, onAccept, onReject, onSupersede }: MemoryDetailProps): React.ReactNode {
   const [showSupersede, setShowSupersede] = useState(false);
   const [replacement, setReplacement] = useState("");
 
@@ -42,7 +36,13 @@ export function MemoryDetail({
         <h2 className="t-h2">Knowledge detail</h2>
         <Badge tone={MEMORY_STATUS_TONE[memory.status] ?? "neutral"}>{memory.status}</Badge>
       </header>
-      <p className="insights-help">{memory.status === "proposed" ? "Review this proposal before making it available to future runs." : memory.status === "accepted" ? "This knowledge is accepted. Replace it when guidance changes." : "This record is kept for reference and is unavailable to future runs."}</p>
+      <p className="insights-help">
+        {memory.status === "proposed"
+          ? "Review this proposal before making it available to future runs."
+          : memory.status === "accepted"
+            ? "This knowledge is accepted. Replace it when guidance changes."
+            : "This record is kept for reference and is unavailable to future runs."}
+      </p>
       <dl className="inv-meta insights-memory-meta">
         <div className="inv-row">
           <dt>Scope</dt>
@@ -52,7 +52,16 @@ export function MemoryDetail({
           <dt>Confidence</dt>
           <dd>{Math.round(memory.confidence * 100)}%</dd>
         </div>
-        <div className="inv-row"><dt>Created by</dt><dd>{memory.author_type === "agent" ? "Agent" : memory.author_type === "user" ? "Team member" : memory.author_type}</dd></div>
+        <div className="inv-row">
+          <dt>Created by</dt>
+          <dd>
+            {memory.author_type === "agent"
+              ? "Agent"
+              : memory.author_type === "user"
+                ? "Team member"
+                : memory.author_type}
+          </dd>
+        </div>
         {memory.project_id != null ? (
           <div className="inv-row">
             <dt>Project</dt>
@@ -76,45 +85,63 @@ export function MemoryDetail({
       <section className="memory-detail__section" aria-label="Content">
         <h3 className="inventory-subtitle">Content</h3>
         {memory.text != null ? (
-          <p className="t-body">{memory.text}</p>
+          <div className="memory-detail__content-box">
+            <p className="t-body">{memory.text}</p>
+          </div>
         ) : (
           <pre className="msg__code">{JSON.stringify(memory.payload ?? {}, null, 2)}</pre>
         )}
       </section>
 
-      <details className="insights-disclosure"><summary>Provenance and record details</summary>
-      <dl className="inv-meta"><div className="inv-row"><dt>Memory ID</dt><dd><code>{memory.id}</code></dd></div><div className="inv-row"><dt>Author reference</dt><dd>{memory.author_type}:{memory.author_id}</dd></div></dl>
-      {hasProvenance ? (
-        <section className="memory-detail__section" aria-label="Provenance">
-          <h3 className="inventory-subtitle">Provenance</h3>
-          <dl className="inv-meta">
-            {provenance
-              .filter(([, value]) => value != null)
-              .map(([label, value]) => (
-                <div key={label} className="inv-row">
-                  <dt>{label}</dt>
-                  <dd className="t-mono">{value}</dd>
-                </div>
-              ))}
-          </dl>
-        </section>
-      ) : null}
+      <details className="insights-disclosure">
+        <summary>Provenance and record details</summary>
+        <dl className="inv-meta">
+          <div className="inv-row">
+            <dt>Memory ID</dt>
+            <dd>
+              <code className="ui-code-chip">{memory.id}</code>
+            </dd>
+          </div>
+          <div className="inv-row">
+            <dt>Author reference</dt>
+            <dd>
+              <code className="ui-code-chip">
+                {memory.author_type}:{memory.author_id}
+              </code>
+            </dd>
+          </div>
+        </dl>
+        {hasProvenance ? (
+          <section className="memory-detail__section" aria-label="Provenance">
+            <h3 className="inventory-subtitle">Provenance</h3>
+            <dl className="inv-meta">
+              {provenance
+                .filter(([, value]) => value != null)
+                .map(([label, value]) => (
+                  <div key={label} className="inv-row">
+                    <dt>{label}</dt>
+                    <dd className="t-mono">{value}</dd>
+                  </div>
+                ))}
+            </dl>
+          </section>
+        ) : null}
 
-      {memory.supersedes_id != null || memory.superseded_by_id != null ? (
-        <section className="memory-detail__section" aria-label="Supersession">
-          <h3 className="inventory-subtitle">Supersession</h3>
-          {memory.supersedes_id != null ? <p className="t-small">Supersedes {memory.supersedes_id}</p> : null}
-          {memory.superseded_by_id != null ? (
-            <p className="t-small">Superseded by {memory.superseded_by_id}</p>
-          ) : null}
-        </section>
-      ) : null}
+        {memory.supersedes_id != null || memory.superseded_by_id != null ? (
+          <section className="memory-detail__section" aria-label="Supersession">
+            <h3 className="inventory-subtitle">Supersession</h3>
+            {memory.supersedes_id != null ? <p className="t-small">Supersedes {memory.supersedes_id}</p> : null}
+            {memory.superseded_by_id != null ? (
+              <p className="t-small">Superseded by {memory.superseded_by_id}</p>
+            ) : null}
+          </section>
+        ) : null}
 
-      <section className="memory-detail__section" aria-label="Timestamps">
-        <h3 className="inventory-subtitle">Timestamps</h3>
-        <p className="t-small t-subtle">Created {memory.created_at}</p>
-        {memory.updated_at != null ? <p className="t-small t-subtle">Updated {memory.updated_at}</p> : null}
-      </section>
+        <section className="memory-detail__section" aria-label="Timestamps">
+          <h3 className="inventory-subtitle">Timestamps</h3>
+          <p className="t-small t-subtle">Created {memory.created_at}</p>
+          {memory.updated_at != null ? <p className="t-small t-subtle">Updated {memory.updated_at}</p> : null}
+        </section>
       </details>
 
       {memory.status === "proposed" ? (
@@ -140,7 +167,9 @@ export function MemoryDetail({
                   await onSupersede(replacement);
                   setReplacement("");
                   setShowSupersede(false);
-                } catch { /* Keep the draft; the parent displays the mutation error. */ }
+                } catch {
+                  /* Keep the draft; the parent displays the mutation error. */
+                }
               }}
             >
               <Textarea
@@ -150,7 +179,9 @@ export function MemoryDetail({
                 onChange={(event) => setReplacement(event.target.value)}
                 required
               />
-              <p className="hint">Creates an accepted replacement with the same scope and retires this memory immediately.</p>
+              <p className="hint">
+                Creates an accepted replacement with the same scope and retires this memory immediately.
+              </p>
               <div className="memory-actions">
                 <Button type="submit" variant="primary" size="sm" disabled={busy || replacement.trim() === ""}>
                   Save replacement

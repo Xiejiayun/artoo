@@ -28,8 +28,10 @@ export function LogoutButton(): React.ReactNode {
       api.invalidateAIConsent();
       commands.cancelPending();
       clearRoomDrafts();
-      if (window.artooDesktop?.logout) { await window.artooDesktop.logout(); window.location.reload(); }
-      else await api.logout();
+      if (window.artooDesktop?.logout) {
+        await window.artooDesktop.logout();
+        window.location.reload();
+      } else await api.logout();
     },
     onSuccess: async () => {
       await queryClient.cancelQueries();
@@ -46,15 +48,18 @@ export function LogoutButton(): React.ReactNode {
   }
 
   return (
-    <><ActionError error={logout.error} /><Button
-      variant="ghost"
-      size="sm"
-      iconLeft={LogOut}
-      className="logout"
-      loading={logout.isPending}
-      onClick={() => logout.mutate()}
-    >
-      Sign out
-    </Button></>
+    <>
+      <ActionError error={logout.error} />
+      <Button
+        variant="ghost"
+        size="sm"
+        iconLeft={LogOut}
+        className="logout"
+        loading={logout.isPending}
+        onClick={() => logout.mutate()}
+      >
+        Sign out
+      </Button>
+    </>
   );
 }

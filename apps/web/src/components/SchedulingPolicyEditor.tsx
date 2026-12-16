@@ -115,24 +115,18 @@ function PolicyForm({
           : "Saving configuration does not enable automatic scheduling. Execution still requires server rollout and task authorization."}
       </p>
       <fieldset disabled={save.isPending || !canManage} className="u-stack-sm">
-        <Input
-          label="Maximum concurrent Runs"
-          type="number"
-          min={1}
-          max={64}
-          step={1}
-          required
-          value={max}
-          onChange={(event) => setMax(event.target.value)}
-        />
-        {kind === "project" && (
-          <>
-            <Input
-              label="Repository URL"
-              value={repo}
-              maxLength={2048}
-              onChange={(event) => setRepo(event.target.value)}
-            />
+        <div className="resource-form__grid">
+          <Input
+            label="Maximum concurrent Runs"
+            type="number"
+            min={1}
+            max={64}
+            step={1}
+            required
+            value={max}
+            onChange={(event) => setMax(event.target.value)}
+          />
+          {kind === "project" && (
             <Input
               label="Default branch"
               required
@@ -140,10 +134,8 @@ function PolicyForm({
               maxLength={255}
               onChange={(event) => setBranch(event.target.value)}
             />
-          </>
-        )}
-        {kind === "agent" && (
-          <>
+          )}
+          {kind === "agent" && (
             <Select label="Pinned machine" value={pin} onChange={(event) => setPin(event.target.value)}>
               <option value="">No configured pin</option>
               {pin && !bootstrap.computers.some((computer) => computer.id === pin) && (
@@ -155,13 +147,23 @@ function PolicyForm({
                 </option>
               ))}
             </Select>
-            <Input
-              label="Required runtimes"
-              value={runtimes}
-              helperText="Comma separated runtime identifiers."
-              onChange={(event) => setRuntimes(event.target.value)}
-            />
-          </>
+          )}
+        </div>
+        {kind === "project" && (
+          <Input
+            label="Repository URL"
+            value={repo}
+            maxLength={2048}
+            onChange={(event) => setRepo(event.target.value)}
+          />
+        )}
+        {kind === "agent" && (
+          <Input
+            label="Required runtimes"
+            value={runtimes}
+            helperText="Comma separated runtime identifiers."
+            onChange={(event) => setRuntimes(event.target.value)}
+          />
         )}
         {kind !== "project" && (
           <Input
@@ -172,9 +174,11 @@ function PolicyForm({
           />
         )}
         {canManage && (
-          <Button type="submit" size="sm" loading={save.isPending}>
-            Save scheduling policy
-          </Button>
+          <div>
+            <Button type="submit" size="sm" variant="primary" loading={save.isPending}>
+              Save scheduling policy
+            </Button>
+          </div>
         )}
       </fieldset>
       <ActionError error={save.error} />

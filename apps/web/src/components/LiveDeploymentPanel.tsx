@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Globe, RotateCcw, ShieldAlert } from "lucide-react";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { usePollMs } from "../app/RealtimeContext.js";
@@ -40,10 +41,15 @@ export function LiveDeploymentPanel({ projectId }: { projectId: string }): React
   });
 
   const accept = useMutation({
-    mutationFn: (deploymentId: string) =>
+    mutationFn: ({ deploymentId, outcome }: { deploymentId: string; outcome: "accepted" | "rejected" }) =>
       api.submitLiveBusinessAcceptance(projectId, deploymentId, {
-        outcome: "accepted",
-        checklist: [{ item: "Verified live target URL, release identity, and key product workflow", passed: true }],
+        outcome,
+        checklist: [
+          {
+            item: "Verified live target URL, release identity, and key product workflow",
+            passed: outcome === "accepted",
+          },
+        ],
       }),
     onSuccess: () => query.invalidateQueries({ queryKey: queryKeys.liveDeployments(projectId) }),
   });
@@ -52,40 +58,94 @@ export function LiveDeploymentPanel({ projectId }: { projectId: string }): React
   if (list.length === 0 && !deployments.error) return null;
 
   return (
-    <section className="u-stack-sm" aria-label="Target environment deployments">
-      <h2>Live Environment &amp; Business Acceptance</h2>
+    <section className="os-card os-live-deployments u-stack-sm" aria-label="Target environment deployments">
+      <header className="os-live-deployments__head">
+        <div className="u-inline">
+          <Globe size={16} aria-hidden="true" />
+          <h2>Live Environment &amp; Business Acceptance</h2>
+        </div>
+        <Badge tone="neutral">{list.length} active</Badge>
+      </header>
       <ActionError error={deployments.error ?? accept.error} />
-      <ul className="linear-list">
-        {list.map((dep) => (
-          <li key={dep.id} className="linear-list__row">
-            <div className="linear-list__main">
-              <div className="linear-list__title-row">
-                <strong className="linear-list__title">{dep.target_environment}</strong>
-                <Badge tone={deploymentBadgeTone(dep.status)}>{deploymentStatusLabel(dep.status)}</Badge>
-                {dep.business_acceptance && (
-                  <Badge tone={dep.business_acceptance.outcome === "accepted" ? "success" : "danger"}>
-                    Business Acceptance: {dep.business_acceptance.outcome.toUpperCase()}
+      <ul className="linear-list os-live-deployment-list">
+        {list.map((dep) => {
+          const isHealthy = dep.status === "healthy_verified";
+          const isRolledBack = dep.status === "rolled_back";
+          return (
+            <li key={dep.id} className="linear-list__row os-live-deployment-row" data-status={dep.status}>
+              <div className="linear-list__main u-stack-sm">
+                <div className="linear-list__title-row">
+                  <strong className="linear-list__title">{dep.target_environment}</strong>
+                  <Badge tone={deploymentBadgeTone(dep.status)} pulse={isHealthy}>
+                    {deploymentStatusLabel(dep.status)}
                   </Badge>
+                  {dep.business_acceptance && (
+                    <Badge tone={dep.business_acceptance.outcome === "accepted" ? "success" : "danger"}>
+                      Business Acceptance: {dep.business_acceptance.outcome.toUpperCase()}
+                    </Badge>
+                  )}
+                </div>
+                <div className="os-live-deployment-chips">
+                  <span>
+                    <span className="t-subtle">Commit</span>{" "}
+                    <code className="ui-code-chip">{dep.deployed_commit_sha.slice(0, 12)}</code>
+                  </span>
+                  <span>
+                    <span className="t-subtle">Release</span>{" "}
+                    <code className="ui-code-chip">{dep.expected_release_id}</code>
+                  </span>
+                  <span>
+                    <span className="t-subtle">Digest</span>{" "}
+                    <code className="ui-code-chip">{dep.expected_artifact_digest.slice(0, 23)}…</code>
+                  </span>
+                </div>
+                {isRolledBack && (
+                  <p className="os-live-deployment-note">
+                    <RotateCcw size={12} aria-hidden="true" /> Rolled back to last healthy release; delivery is withheld
+                    until a verified probe succeeds.
+                  </p>
+                )}
+                {dep.status === "version_mismatch" && (
+                  <p className="os-live-deployment-note os-live-deployment-note--danger">
+                    <ShieldAlert size={12} aria-hidden="true" /> Live target SHA/digest does not match expected verified
+                    release. Business acceptance is blocked.
+                  </p>
                 )}
               </div>
-              <p className="linear-list__meta">
-                Commit <code>{dep.deployed_commit_sha.slice(0, 12)}</code> · Release{" "}
-                <code>{dep.expected_release_id}</code> · Digest{" "}
-                <code>{dep.expected_artifact_digest.slice(0, 23)}…</code>
-              </p>
-            </div>
-            {dep.status === "healthy_verified" && !dep.business_acceptance && (
-              <Button
-                size="sm"
-                variant="primary"
-                loading={accept.isPending && accept.variables === dep.id}
-                onClick={() => accept.mutate(dep.id)}
-              >
-                Confirm business acceptance
-              </Button>
-            )}
-          </li>
-        ))}
+              {isHealthy && !dep.business_acceptance && (
+                <div className="os-live-deployment-actions">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    iconLeft={CheckCircle2}
+                    loading={
+                      accept.isPending &&
+                      accept.variables?.deploymentId === dep.id &&
+                      accept.variables?.outcome === "accepted"
+                    }
+                    disabled={accept.isPending}
+                    onClick={() => accept.mutate({ deploymentId: dep.id, outcome: "accepted" })}
+                  >
+                    Confirm business acceptance
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={
+                      accept.isPending &&
+                      accept.variables?.deploymentId === dep.id &&
+                      accept.variables?.outcome === "rejected"
+                    }
+                    disabled={accept.isPending}
+                    onClick={() => accept.mutate({ deploymentId: dep.id, outcome: "rejected" })}
+                  >
+                    Reject live build
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

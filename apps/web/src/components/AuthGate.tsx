@@ -8,8 +8,8 @@ import { queryKeys } from "../app/queryKeys.js";
 import { clearRoomDrafts } from "../app/roomDrafts.js";
 import { Button, ErrorState } from "../ui/index.js";
 import { AIConsentProvider } from "./AIDataSharing.js";
-import { LoginPage } from "./LoginPage.js";
 import { DesktopSetup } from "./DesktopSetup.js";
+import { LoginPage } from "./LoginPage.js";
 
 /**
  * Gates the app behind a Google session (#34). When `enabled` is false (the
@@ -17,13 +17,7 @@ import { DesktopSetup } from "./DesktopSetup.js";
  * app and the Playwright E2E keep working during parallel server development.
  * The coordinated integration with the #34 server flips `enabled` on.
  */
-export function AuthGate({
-  enabled,
-  children,
-}: {
-  enabled: boolean;
-  children: React.ReactNode;
-}): React.ReactNode {
+export function AuthGate({ enabled, children }: { enabled: boolean; children: React.ReactNode }): React.ReactNode {
   if (!enabled) {
     return <AIConsentProvider>{children}</AIConsentProvider>;
   }
@@ -67,7 +61,7 @@ function AuthGuard({ children }: { children: React.ReactNode }): React.ReactNode
   if (session.isLoading) {
     return (
       <div className="auth-state">
-        <p role="status" aria-label="Loading session">
+        <p className="t-small t-muted" role="status" aria-label="Loading session">
           Loading session
         </p>
       </div>
@@ -82,7 +76,12 @@ function AuthGuard({ children }: { children: React.ReactNode }): React.ReactNode
       if (window.artooDesktop?.pairDevice) return <DesktopSetup />;
       return <LoginPage returnTo={`${location.pathname}${location.search}`} />;
     }
-    return <SessionError onRetry={() => void session.refetch()} onReconnect={window.artooDesktop?.pairDevice ? () => setReconnect(true) : undefined} />;
+    return (
+      <SessionError
+        onRetry={() => void session.refetch()}
+        onReconnect={window.artooDesktop?.pairDevice ? () => setReconnect(true) : undefined}
+      />
+    );
   }
 
   // Successful probe with no user is a malformed response, not an unauthenticated
@@ -91,8 +90,18 @@ function AuthGuard({ children }: { children: React.ReactNode }): React.ReactNode
     return <SessionError onRetry={() => void session.refetch()} />;
   }
 
-  if (accountId !== session.data.user.id) return <div className="auth-state" role="status">Loading your account…</div>;
-  return <AIConsentProvider key={accountId} userId={accountId}>{children}</AIConsentProvider>;
+  if (accountId !== session.data.user.id) {
+    return (
+      <div className="auth-state" role="status">
+        Loading your account…
+      </div>
+    );
+  }
+  return (
+    <AIConsentProvider key={accountId} userId={accountId}>
+      {children}
+    </AIConsentProvider>
+  );
 }
 
 /** Retryable error state for a failed/unusable `/auth/session` probe. */
@@ -103,9 +112,12 @@ function SessionError({ onRetry, onReconnect }: { onRetry: () => void; onReconne
         title="Couldn’t verify your session"
         description="Please try again."
         action={
-          <div className="action-row"><Button variant="primary" onClick={onRetry}>
-            Retry
-          </Button>{onReconnect && <Button onClick={onReconnect}>Change connection</Button>}</div>
+          <div className="action-row">
+            <Button variant="primary" onClick={onRetry}>
+              Retry
+            </Button>
+            {onReconnect && <Button onClick={onReconnect}>Change connection</Button>}
+          </div>
         }
       />
     </div>
