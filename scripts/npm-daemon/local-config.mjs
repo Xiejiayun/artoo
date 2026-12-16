@@ -623,6 +623,7 @@ export function connectionEnvironment(connection, base = process.env) {
     ARTOO_NODE_ID: connection.computerId,
     ARTOO_ALLOWED_ROOTS: connection.roots.join(";"),
     ARTOO_RUNTIMES: connection.runtimes.length ? connection.runtimes.join(",") : "none",
+    ...(base.ARTOO_ALLOW_SKILL_INSTALL === "1" ? { ARTOO_ALLOW_SKILL_INSTALL: "1" } : {}),
     ...(connection.codexBinary ? { ARTOO_CODEX_BINARY: connection.codexBinary } : {}),
     ...(connection.claudeBinary ? { ARTOO_CLAUDE_BINARY: connection.claudeBinary } : {}),
     ...(connection.copilotBinary ? { ARTOO_COPILOT_BINARY: connection.copilotBinary } : {}),

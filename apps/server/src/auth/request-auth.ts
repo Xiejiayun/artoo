@@ -131,6 +131,8 @@ export async function mayAdministerRoute(
   const adminOnly =
     route === "/api/v1/devices/:id/enroll" ||
     route === "/api/v1/skills/install" ||
+    route === "/api/v1/skills/rollouts" ||
+    route === "/api/v1/skills/rollouts/:id/cancel" ||
     route === "/api/v1/projects" ||
     route === "/api/v1/projects/:id" ||
     route === "/api/v1/projects/:id/team/provision" ||

@@ -108,6 +108,11 @@ test("saved credentials round-trip without entering process.env and protect thei
   const env = connectionEnvironment(connection(workspace), { PATH: "/bin", ARTOO_OLD_SETTING: "must-not-survive" });
   assert.equal(env.ARTOO_NODE_ID, "computer_test");
   assert.equal(env.ARTOO_OLD_SETTING, undefined);
+  assert.equal(env.ARTOO_ALLOW_SKILL_INSTALL, undefined);
+  for (const value of ["1", "0", "true"]) {
+    const configured = connectionEnvironment(connection(workspace), { ARTOO_ALLOW_SKILL_INSTALL: value });
+    assert.equal(configured.ARTOO_ALLOW_SKILL_INSTALL, value === "1" ? "1" : undefined);
+  }
   assert.match(env.ARTOO_NODE_URL, /^wss:\/\/artoo\.example\.test\/api\/v1\/node\?token=/);
   assert.equal(
     connectionEnvironment({ ...connection(workspace), runtimes: [] }, {}).ARTOO_RUNTIMES,
@@ -320,7 +325,7 @@ export async function runDaemonEntrypoint(env) {
   const child=spawnSync(process.execPath,['-e','process.stdout.write(JSON.stringify({home:process.env.CODEX_HOME,provider:!!process.env.ARTOO_CODEX_PROVIDER_KEY,temporary:require("node:os").tmpdir(),temporaryVariables:[process.env.TMP,process.env.TEMP,process.env.TMPDIR]}))'],{encoding:'utf8',windowsHide:true});
   if(child.error||child.status!==0) throw Error('Controlled model environment probe failed');
   writeFileSync(${JSON.stringify(observation)}, JSON.stringify({node:env.ARTOO_NODE_ID,inherited:process.env.ARTOO_NODE_URL??null,entry:import.meta.url,
-    research:env.ARTOO_RESEARCH_ENABLED,receipts:env.ARTOO_RESEARCH_RECEIPTS_DIR,profiles:env.ARTOO_VERIFICATION_PROFILES_FILE,
+    allowSkills:env.ARTOO_ALLOW_SKILL_INSTALL,research:env.ARTOO_RESEARCH_ENABLED,receipts:env.ARTOO_RESEARCH_RECEIPTS_DIR,profiles:env.ARTOO_VERIFICATION_PROFILES_FILE,
     initialize:env.ARTOO_INITIALIZE_REPOSITORY,native:env.ARTOO_WINDOWS_PROCESS_BUNDLE,pin:env.ARTOO_WINDOWS_PROCESS_MANIFEST_SHA256,
     model:env.ARTOO_CODEX_MODEL,provider:env.ARTOO_CODEX_PROVIDER_URL,providerSelected:!!env.ARTOO_CODEX_PROVIDER_KEY,
     providerInherited:!!env.ARTOO_CODEX_PROVIDER_KEY && process.env.ARTOO_CODEX_PROVIDER_KEY===env.ARTOO_CODEX_PROVIDER_KEY,
@@ -386,11 +391,13 @@ test("background start retains installation, authenticates control, restarts wit
   const status = await startManaged({
     directory: state,
     packageDirectory,
-    env: { ...process.env, ARTOO_NODE_URL: "must-not-inherit" },
+    env: { ...process.env, ARTOO_NODE_URL: "must-not-inherit", ARTOO_ALLOW_SKILL_INSTALL: "1" },
   });
   assert.equal(status.status, "running");
   const observed = JSON.parse(readFileSync(observation, "utf8"));
   assert.equal(observed.node, "computer_test");
+  assert.equal(observed.allowSkills, "1");
+  assert.deepEqual(observed.inheritedSettings, []);
   assert.equal(observed.inherited, null);
   assert.ok(observed.entry.includes("releases/"));
   assert.equal((await managedStatus(state)).pid, status.pid);

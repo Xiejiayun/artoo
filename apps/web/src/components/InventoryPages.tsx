@@ -27,6 +27,7 @@ import { AgentInstanceConfigEditor } from "./AgentInstanceConfigEditor.js";
 import { AgentProjectControl } from "./AgentProjectControl.js";
 import { AgentWorkspaceAllocation } from "./AgentWorkspaceAllocation.js";
 import { AgentSkills, SkillCatalogPage, agentSkillSearchText, useSkillInventory } from "./SkillInventory.js";
+import { SkillHub } from "./SkillHub.js";
 import { matchesSkillSearch } from "./skill-inventory-model.js";
 import { DeleteResource, ResourceLifetime } from "./ResourceLifecycleControls.js";
 import { DaemonBadge } from "./DaemonBadge.js";
@@ -1022,5 +1023,9 @@ export function AgentsPage(): React.ReactNode {
   );
 }
 export function SkillsPage(): React.ReactNode {
-  return <SkillCatalogPage />;
+  return (
+    <SkillHub>
+      <SkillCatalogPage />
+    </SkillHub>
+  );
 }

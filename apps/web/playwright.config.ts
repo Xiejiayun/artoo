@@ -15,7 +15,10 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
-  ...htmlEvidence("workflows", "Web workflows against an isolated local development server; no native app or production deployment claim"),
+  ...htmlEvidence(
+    "workflows",
+    "Web workflows against an isolated local development server; no native app or production deployment claim",
+  ),
   use: {
     baseURL: WEB_URL,
     channel: process.env.ARTOO_CHROMIUM_CHANNEL?.trim() || undefined,
@@ -24,7 +27,10 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: "node ../server/dist/main.js",
+      command:
+        process.env.ARTOO_LIVE_SKILL_CATALOG === "1"
+          ? "node ../server/dist/main.js"
+          : "node --import ./e2e/catalog-fixture.mjs ../server/dist/main.js",
       // Explicit dev env: the server fails closed without a pairing pepper, and
       // the dev node-token escape is opt-in (never silently enabled in main.ts).
       env: {

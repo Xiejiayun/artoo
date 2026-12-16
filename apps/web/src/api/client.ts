@@ -8,6 +8,12 @@ import {
   TaskAgentReviewViewV1Schema,
   ComputerAdmissionV1Schema,
   type Agent,
+  type CreateSkillRollout,
+  type SkillMachine,
+  type SkillPreview,
+  type SkillRef,
+  type SkillRollout,
+  type SkillSearchHit,
   type LogicalAgentConfigurationV1,
   type LogicalAgentConfigurationRecordV1,
   type CreateProjectIdeaRequest,
@@ -1058,6 +1064,30 @@ export class ApiClient {
 
   listSkillInstalls(): Promise<SkillInstallsResponse> {
     return this.request<SkillInstallsResponse>("GET", "/skills");
+  }
+
+  searchOnlineSkills(query: string): Promise<{ skills: SkillSearchHit[] }> {
+    return this.request("GET", `/skills/online?${new URLSearchParams({ q: query })}`);
+  }
+
+  previewSkill({ source, skill_id }: SkillRef): Promise<{ preview: SkillPreview }> {
+    return this.request("GET", `/skills/online/preview?${new URLSearchParams({ source, skill_id })}`);
+  }
+
+  skillMachines(): Promise<{ machines: SkillMachine[] }> {
+    return this.request("GET", "/skills/machines");
+  }
+
+  installOnlineSkill(body: CreateSkillRollout, key: string): Promise<{ rollout_id: string }> {
+    return this.request("POST", "/skills/rollouts", { body, idempotencyKey: key });
+  }
+
+  skillRollouts(): Promise<{ rollouts: SkillRollout[] }> {
+    return this.request("GET", "/skills/rollouts");
+  }
+
+  cancelSkillRollout(id: string, key: string): Promise<{ cancelled: number }> {
+    return this.request("POST", `/skills/rollouts/${encodeURIComponent(id)}/cancel`, { body: {}, idempotencyKey: key });
   }
 
   cancelRun(runId: string, idempotencyKey: string): Promise<RunResponse> {

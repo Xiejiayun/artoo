@@ -152,6 +152,7 @@ import { verificationCapabilityBinding } from "./services/verification-capabilit
 const FALLBACK_WORKSPACE_ROOT = join(tmpdir(), "artoo-workspace");
 
 export interface NodeBinding {
+  skillInstall?: import("./ws/skill-install-channel.js").SkillInstallChannel;
   supportsDependencyInputs?(): boolean;
   /** Current negotiated private poll consumer; never derives from adapter output. */
   schedulerClaimConsumer?(): boolean;
