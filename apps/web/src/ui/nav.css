@@ -8,30 +8,40 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 12px;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-size: var(--text-small);
   font-weight: var(--fw-medium);
   text-decoration: none;
   white-space: nowrap;
-  transition: background var(--motion-fast), color var(--motion-fast);
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
   cursor: pointer;
 }
+
 .ui-nav-item:hover {
   background: var(--surface-3);
   color: var(--text);
   text-decoration: none;
 }
+
 .ui-nav-item.is-active,
 .ui-nav-item[data-active] {
   background: var(--accent-soft);
+  border-color: var(--accent-border);
   color: var(--accent-text);
 }
+
 .ui-nav-item > svg {
   flex: none;
   color: currentColor;
 }
+
 .ui-nav-item__count {
   display: inline-flex;
   align-items: center;
@@ -39,14 +49,21 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
+  margin-left: auto;
   border-radius: var(--radius-pill);
-  background: var(--surface);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: var(--text-caption);
-  font-weight: var(--fw-bold);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
 }
-.ui-nav-item.is-active .ui-nav-item__count {
+
+.ui-nav-item.is-active .ui-nav-item__count,
+.ui-nav-item[data-active] .ui-nav-item__count {
   background: var(--surface);
+  border-color: var(--accent-border);
   color: var(--accent-text);
 }
 
@@ -57,6 +74,7 @@
   gap: var(--space-2);
   min-width: 0;
 }
+
 .ui-toolbar__spacer {
   flex: 1;
 }
@@ -65,26 +83,32 @@
 .ui-breadcrumbs ol {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   flex-wrap: wrap;
 }
+
 .ui-breadcrumbs li {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   font-size: var(--text-small);
   color: var(--text-muted);
 }
+
 .ui-breadcrumbs a {
   color: var(--text-muted);
 }
+
 .ui-breadcrumbs a:hover {
   color: var(--text);
+  text-decoration: none;
 }
+
 .ui-breadcrumbs [aria-current="page"] {
   color: var(--text);
   font-weight: var(--fw-medium);
 }
+
 .ui-breadcrumbs__sep {
   color: var(--text-subtle);
 }

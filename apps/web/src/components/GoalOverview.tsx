@@ -1,11 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { usePollMs } from "../app/RealtimeContext.js";
-import { ArrowRight, Flag, ListChecks, ShieldCheck } from "lucide-react";
-import { Link } from "react-router-dom";
 import type { Goal, GoalAutomation, Plan } from "@artoo/domain";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ArrowRight, CheckCircle2, Flag, ListChecks, PauseCircle, ShieldCheck } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
 import { useMvpMode } from "../app/featureFlags.js";
 import { queryKeys } from "../app/queryKeys.js";
+import { usePollMs } from "../app/RealtimeContext.js";
 import { ActionError } from "./ActionError.js";
 
 /** Counts come from current tasks, never a historical checkpoint or model output. */
@@ -36,6 +36,25 @@ export function GoalOverview({
   const attention = linked.filter((task) => ["blocked", "awaiting_approval", "review"].includes(task.status)).length;
   const proposal = plans?.some((plan) => plan.status === "proposed");
   const closed = ["completed", "cancelled", "archived"].includes(goal.status);
+  const needsAttention =
+    automation?.status === "failed" || automation?.status === "waiting" || goal.status === "blocked" || attention > 0;
+  const nextTone =
+    goal.status === "completed"
+      ? "success"
+      : goal.status === "paused"
+        ? "warning"
+        : needsAttention
+          ? "warning"
+          : "accent";
+  const NextIcon =
+    goal.status === "completed"
+      ? CheckCircle2
+      : goal.status === "paused"
+        ? PauseCircle
+        : needsAttention
+          ? AlertTriangle
+          : Flag;
+
   const next =
     goal.status === "completed"
       ? mvpMode
@@ -108,10 +127,10 @@ export function GoalOverview({
                     to: `/board?goal=${encodeURIComponent(goal.id)}`,
                   };
   return (
-    <section className="delivery-overview" aria-label="Current goal progress">
+    <section className="delivery-overview" aria-label="Current goal progress" data-tone={nextTone}>
       <div className="delivery-next">
         <span className="delivery-next__icon" aria-hidden="true">
-          <Flag size={19} />
+          <NextIcon size={18} />
         </span>
         <div>
           <span className="insights-eyebrow">Next step</span>
@@ -128,7 +147,7 @@ export function GoalOverview({
           <ListChecks size={16} aria-hidden="true" />
           <span>
             Current plan tasks
-            <strong>
+            <strong className="t-tabular">
               {tasks.isError
                 ? "Unavailable"
                 : tasks.isLoading

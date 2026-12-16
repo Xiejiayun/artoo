@@ -1,13 +1,13 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-
 import { CAPABILITIES, type Capability, type CreateTaskRequest, type Task } from "@artoo/domain";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { GitFork } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
-import { Button, Input, Modal, Select, Textarea, useToast } from "../ui/index.js";
 import { ListTodo, Plus } from "../ui/Icon.js";
+import { Button, Input, Modal, Select, Textarea, useToast } from "../ui/index.js";
 import { CAPABILITY_LABELS, PRIORITY_LABELS } from "./taskPresentation.js";
 import "../ui/work-management.css";
 
@@ -91,7 +91,9 @@ export function CreateTaskModal({
         onClose={close}
         footer={
           <>
-            <span className="work-create-dialog__shortcut">Ctrl / ⌘ + Enter</span>
+            <span className="work-create-dialog__shortcut">
+              <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd>
+            </span>
             <Button onClick={close} disabled={mutation.isPending}>
               Cancel
             </Button>
@@ -121,9 +123,12 @@ export function CreateTaskModal({
         >
           <p className="work-create-form__intro">Describe the outcome and what a successful result looks like.</p>
           {delegationParent ? (
-            <p>
-              Parent task: <strong>{delegationParent.title}</strong>. This task starts in Backlog and needs its own
-              assignment and review.
+            <p className="work-create-form__parent">
+              <GitFork size={14} aria-hidden="true" />
+              <span>
+                Parent task: <strong>{delegationParent.title}</strong>. This task starts in Backlog and needs its own
+                assignment and review.
+              </span>
             </p>
           ) : null}
           <Input
@@ -139,14 +144,14 @@ export function CreateTaskModal({
           <Textarea
             label="Description"
             placeholder="Add context, useful links, and any constraints…"
-            rows={4}
+            rows={3}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             disabled={mutation.isPending}
           />
           <Textarea
             label="Acceptance criteria (one per line)"
-            placeholder="The change works on desktop and mobile\nExisting tests pass"
+            placeholder={"The change works on desktop and mobile\nExisting tests pass"}
             rows={3}
             value={criteria}
             onChange={(event) => setCriteria(event.target.value)}
@@ -157,22 +162,26 @@ export function CreateTaskModal({
                 : "Give the assignee a clear definition of done."
             }
           />
-          <Select
-            label="Priority"
-            value={priority}
-            onChange={(event) => setPriority(event.target.value as Task["priority"])}
-            disabled={mutation.isPending}
-          >
-            {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {value.toUpperCase()} · {label}
-              </option>
-            ))}
-          </Select>
+          <div className="work-create-form__row">
+            <Select
+              label="Priority"
+              value={priority}
+              onChange={(event) => setPriority(event.target.value as Task["priority"])}
+              disabled={mutation.isPending}
+            >
+              {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {value.toUpperCase()} · {label}
+                </option>
+              ))}
+            </Select>
+          </div>
           <details className="work-capabilities">
             <summary>
               Required capabilities{" "}
-              <span>{capabilities.length > 0 ? `${capabilities.length} selected` : "Optional"}</span>
+              <span className="t-tabular">
+                {capabilities.length > 0 ? `${capabilities.length} selected` : "Optional"}
+              </span>
             </summary>
             <p>Limit assignment to agents with these capabilities.</p>
             <div className="work-capabilities__grid">
@@ -196,8 +205,8 @@ export function CreateTaskModal({
             </div>
           </details>
           <p className="work-create-form__destination">
-            <ListTodo size={16} aria-hidden="true" />
-            Created in Backlog. Assign an agent when the task is ready.
+            <ListTodo size={15} aria-hidden="true" />
+            <span>Created in Backlog. Assign an agent when the task is ready.</span>
           </p>
           {mutation.isError ? (
             <p role="alert" className="action-error">

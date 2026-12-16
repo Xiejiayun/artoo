@@ -1,22 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCheck, MessageSquare, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, CheckCheck, Cpu, ListChecks, MessageSquare, ShieldCheck, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
 import { useMvpMode } from "../app/featureFlags.js";
+import { queryKeys } from "../app/queryKeys.js";
+import { usePollMs, useSubscription } from "../app/RealtimeContext.js";
 import { useGoalContext } from "../app/useGoalContext.js";
 import { useProject } from "../app/useProject.js";
 import { useProjectControlView } from "../app/useProjectControlView.js";
 import { useTaskContext } from "../app/useTaskContext.js";
-import { usePollMs, useSubscription } from "../app/RealtimeContext.js";
-import { queryKeys } from "../app/queryKeys.js";
-import { Button, EmptyState, ErrorState, PriorityBadge, SearchInput, Select, StatusBadge } from "../ui/index.js";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  PriorityBadge,
+  RunStatusBadge,
+  SearchInput,
+  Select,
+  StatusBadge,
+} from "../ui/index.js";
+import { ActionError } from "./ActionError.js";
 import { ArtifactReview } from "./ArtifactReview.js";
-import { TaskAgentReviews } from "./TaskAgentReviews.js";
 import { ControlTaskFacts } from "./ControlTaskFacts.js";
+import { TaskAgentReviews } from "./TaskAgentReviews.js";
 import { TaskDependencies } from "./TaskDependencies.js";
 import { TaskRoom } from "./TaskRoom.js";
-import { ActionError } from "./ActionError.js";
 
 /** Human decisions use the existing versioned review owner; publication remains separate. */
 export function ReviewPage(): React.ReactNode {
@@ -35,7 +45,7 @@ export function ReviewPage(): React.ReactNode {
   );
   return (
     <section className="cowork-page cowork-review-page" aria-label="Human review workbench">
-      <header className="cowork-page-heading">
+      <header className="cowork-page-heading os-review-heading">
         <div>
           <span className="os-eyebrow">
             <ShieldCheck size={14} aria-hidden="true" />
@@ -56,18 +66,20 @@ export function ReviewPage(): React.ReactNode {
       <div className="cowork-review-note">
         <CheckCheck size={16} aria-hidden="true" />
         <p>
-          Your decision records human acceptance. Independent Agent review and product publication retain their own
-          execution evidence and authorization.
+          Your decision records human acceptance. Node-owned execution receipts, independent Agent review, and product
+          publication retain their own execution evidence and authorization.
         </p>
-        <span>
+        <span className="t-tabular">
           Awaiting review · project total{" "}
           <strong>{control.isError ? "Unknown" : (control.view?.summary.tasks_by_status.review ?? "—")}</strong>
         </span>
       </div>
       {goals.requested && (
-        <div className="action-row">
-          <p>Goal: {goals.goal?.title ?? "Resolving shared goal…"}</p>
-          <Button size="sm" onClick={() => goals.selectGoal(null)}>
+        <div className="os-goal-scope-bar">
+          <span className="t-small">
+            Scoped to goal: <strong>{goals.goal?.title ?? "Resolving shared goal…"}</strong>
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => goals.selectGoal(null)}>
             Show all project goals
           </Button>
         </div>
@@ -105,10 +117,10 @@ export function ReviewPage(): React.ReactNode {
                 <Select label="Review queue" value={filter} onChange={(event) => setFilter(event.target.value)}>
                   <option value="pending">Awaiting human review</option>
                   <option value="done">Completed tasks</option>
-                  <option value="all">All tasks & review history</option>
+                  <option value="all">All tasks &amp; review history</option>
                 </Select>
               </div>
-              <p className="cowork-snapshot-note">
+              <p className="cowork-snapshot-note t-tabular">
                 {control.entries.length} loaded project tasks{control.hasNextPage ? " · more available" : ""}. Filters
                 apply to loaded observations.
               </p>
@@ -144,7 +156,7 @@ export function ReviewPage(): React.ReactNode {
                 </ul>
               )}
               {control.hasNextPage && (
-                <Button loading={control.isFetchingNextPage} onClick={() => void control.fetchNextPage()}>
+                <Button size="sm" loading={control.isFetchingNextPage} onClick={() => void control.fetchNextPage()}>
                   Load more review observations
                 </Button>
               )}
@@ -201,12 +213,12 @@ function ReviewDetail({
   });
   if (!snapshot.data)
     return (
-      <>
+      <div className="u-stack-sm">
         <ActionError error={snapshot.error} />
-        <Button loading={snapshot.isFetching} onClick={() => void snapshot.refetch()}>
+        <Button size="sm" loading={snapshot.isFetching} onClick={() => void snapshot.refetch()}>
           Load review evidence
         </Button>
-      </>
+      </div>
     );
   const { task, artifacts, runs, reviews, version_cursor: cursor } = snapshot.data;
   if (task.project_id !== projectId || task.organization_id !== organizationId || (goalId && task.goal_id !== goalId))
@@ -221,16 +233,47 @@ function ReviewDetail({
     undefined,
   );
   return (
-    <div className="u-stack">
+    <div className="u-stack os-review-evidence">
       <header className="cowork-review-task-heading">
         <div className="action-row">
           <PriorityBadge priority={task.priority} />
           <StatusBadge status={task.status} />
-          <code>{task.id}</code>
+          <code className="ui-code-chip">{task.id}</code>
         </div>
         <h2>{task.title}</h2>
-        <p>{task.description}</p>
-        <div className="action-row">
+        {task.description && <p className="os-review-task-desc">{task.description}</p>}
+        <div className="os-review-provenance-strip" aria-label="Evidence provenance summary">
+          <div className="os-provenance-cell">
+            <span className="t-eyebrow">
+              <Cpu size={11} aria-hidden="true" /> Execution receipt
+            </span>
+            <div>
+              {latest ? (
+                <span className="u-inline">
+                  <RunStatusBadge status={latest.status} />
+                  <code className="ui-code-chip">{latest.id}</code>
+                </span>
+              ) : (
+                <span className="t-muted">No recorded run</span>
+              )}
+            </div>
+          </div>
+          <div className="os-provenance-cell">
+            <span className="t-eyebrow">
+              <UserCheck size={11} aria-hidden="true" /> Human acceptance
+            </span>
+            <div>
+              <Badge tone={task.status === "done" ? "success" : task.status === "review" ? "warning" : "neutral"}>
+                {task.status === "done"
+                  ? "Human accepted"
+                  : task.status === "review"
+                    ? "Awaiting human decision"
+                    : task.status.replaceAll("_", " ")}
+              </Badge>
+            </div>
+          </div>
+        </div>
+        <div className="action-row os-review-links">
           <Link to={`/?task=${encodeURIComponent(task.id)}&project=${encodeURIComponent(projectId)}`}>
             Open full task workspace ↗
           </Link>
@@ -245,8 +288,12 @@ function ReviewDetail({
       </header>
       <ActionError error={snapshot.error} />
       {task.acceptance_criteria.length > 0 && (
-        <section aria-label="Review acceptance criteria">
-          <h3>Acceptance criteria</h3>
+        <section className="os-review-criteria" aria-label="Review acceptance criteria">
+          <div className="insights-section-heading">
+            <ListChecks size={15} aria-hidden="true" />
+            <h3>Acceptance criteria</h3>
+            <Badge>{task.acceptance_criteria.length}</Badge>
+          </div>
           <ul>
             {task.acceptance_criteria.map((criterion, index) => (
               <li key={index}>{criterion}</li>
@@ -265,6 +312,7 @@ function ReviewDetail({
       <TaskDependencies task={task} />
       <div className="action-row">
         <Button
+          size="sm"
           iconLeft={MessageSquare}
           aria-expanded={conversation}
           onClick={() => setConversation((value) => !value)}

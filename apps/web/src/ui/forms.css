@@ -10,98 +10,263 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font-family: inherit;
   font-weight: var(--fw-medium);
+  letter-spacing: 0;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast),
+    box-shadow var(--motion-fast);
   user-select: none;
 }
-.ui-btn--md { height: 32px; padding: 0 12px; font-size: var(--text-small); }
-.ui-btn--sm { height: 26px; padding: 0 10px; font-size: var(--text-caption); }
-.ui-btn > svg { flex: none; }
 
-.ui-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.ui-btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-.ui-btn--primary:active:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.ui-btn--md {
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--text-small);
+}
 
-.ui-btn--secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
-.ui-btn--secondary:hover { background: var(--surface-3); }
-.ui-btn--secondary:active:not(:disabled) { background: var(--surface-3); border-color: var(--control-border-hover); }
+.ui-btn--sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-caption);
+}
 
-.ui-btn--ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
-.ui-btn--ghost:hover { background: var(--surface-3); color: var(--text); }
-.ui-btn--ghost:active:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); }
+.ui-btn > svg {
+  flex: none;
+}
 
-.ui-btn--danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
-.ui-btn--danger:hover,
-.ui-btn--danger:active:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); }
+.ui-btn--primary {
+  background: var(--accent);
+  border-color: color-mix(in srgb, #ffffff 12%, var(--accent));
+  color: var(--on-accent);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
 
-.ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.ui-btn.is-loading { cursor: progress; }
-.ui-btn__spinner { animation: ui-spin 0.7s linear infinite; }
-@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: color-mix(in srgb, #ffffff 16%, var(--accent-hover));
+  text-decoration: none;
+}
+
+.ui-btn--primary:active:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.ui-btn--secondary {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+  box-shadow: var(--inset-highlight);
+}
+
+.ui-btn--secondary:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--control-border-hover);
+  text-decoration: none;
+}
+
+.ui-btn--secondary:active:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--control-border-hover);
+}
+
+.ui-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.ui-btn--ghost:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.ui-btn--ghost:active:not(:disabled),
+.ui-btn--ghost[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.ui-btn--danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.ui-btn--danger:hover:not(:disabled),
+.ui-btn--danger:active:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+  text-decoration: none;
+}
+
+/* Preserve visible accessible focus ring across all button variants */
+.ui-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-btn.is-loading {
+  cursor: progress;
+}
+
+.ui-btn__spinner {
+  animation: ui-spin 0.7s linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ui-btn__spinner { animation-duration: 1.4s; }
+  .ui-btn__spinner {
+    animation-duration: 1.4s;
+  }
 }
 
 /* Field shell ----------------------------------------------------------- */
 .ui-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 5px;
   min-width: 0;
 }
+
 .ui-field__label {
   display: inline-flex;
   gap: 6px;
   align-items: center;
   font-size: var(--text-caption);
   font-weight: var(--fw-medium);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
+
 .ui-field__msg {
   font-size: var(--text-caption);
+  line-height: var(--lh-caption);
   color: var(--text-subtle);
 }
-.ui-field__msg--error { color: var(--danger); }
+
+.ui-field__msg--error {
+  color: var(--danger);
+}
 
 /* Inputs ---------------------------------------------------------------- */
 .ui-input {
   width: 100%;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 10px;
   font-family: inherit;
   font-size: var(--text-small);
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+  transition:
+    border-color var(--motion-fast),
+    background var(--motion-fast),
+    box-shadow var(--motion-fast);
 }
-.ui-input::placeholder { color: var(--text-subtle); }
-.ui-input:hover { border-color: var(--control-border-hover); }
-.ui-input:focus-visible { border-color: var(--accent); }
-.ui-input:disabled { background: var(--surface-3); color: var(--text-subtle); cursor: not-allowed; }
-.ui-input[aria-invalid="true"] { border-color: var(--danger); }
-.ui-input[aria-invalid="true"]:focus-visible { border-color: var(--danger); }
-.ui-textarea { height: auto; padding: 7px 9px; line-height: var(--lh-body); resize: vertical; }
-.ui-select { appearance: auto; }
-.ui-select:not(:disabled) { cursor: pointer; }
+
+.ui-input::placeholder {
+  color: var(--text-subtle);
+}
+
+.ui-input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+}
+
+.ui-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.ui-input:disabled {
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
+
+.ui-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.ui-input[aria-invalid="true"]:focus-visible {
+  border-color: var(--danger);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--danger);
+}
+
+.ui-textarea {
+  height: auto;
+  padding: 8px 10px;
+  line-height: var(--lh-body);
+  resize: vertical;
+}
+
+.ui-select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+}
+
+.ui-select:not(:disabled) {
+  cursor: pointer;
+}
 
 /* Search ---------------------------------------------------------------- */
-.ui-search { position: relative; display: flex; align-items: center; min-width: 0; }
+.ui-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .ui-search__icon {
   position: absolute;
   left: 9px;
   color: var(--text-subtle);
   pointer-events: none;
 }
-.ui-search__input { padding-left: 30px; padding-right: 28px; }
-.ui-search__input::-webkit-search-cancel-button { appearance: none; }
+
+.ui-search__input {
+  padding-left: 30px;
+  padding-right: 28px;
+}
+
+.ui-search__input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
 .ui-search__clear {
   position: absolute;
   right: 6px;
@@ -114,8 +279,19 @@
   border: none;
   background: transparent;
   color: var(--text-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
 }
-.ui-search__clear:hover { background: var(--surface-3); color: var(--text); }
-.ui-search__clear:active { background: var(--accent-soft); color: var(--accent-text); }
+
+.ui-search__clear:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.ui-search__clear:active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

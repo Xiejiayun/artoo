@@ -1,9 +1,10 @@
 import type { Run } from "@artoo/domain";
+import { ArrowUpRight, Terminal } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { formatExecutionSummary, runExecutionConfig } from "../app/agentPresets.js";
-import { Badge, Button, RunStatusBadge } from "../ui/index.js";
+import { Badge, Button, Icon, RunStatusBadge } from "../ui/index.js";
 import { WorkspaceRetention, type RetentionComputer } from "./WorkspaceRetention.js";
 
 export const RUN_TIMELINE_PAGE_SIZE = 20;
@@ -35,28 +36,33 @@ const RunEntry = memo(
     return (
       <li className="run-entry" data-status={run.status} data-run-id={run.id} aria-label={`Run ${run.id}`}>
         <header className="run-header">
-          <span className="run-label">Run</span>
+          <span className="run-label">
+            <Icon icon={Terminal} size={13} />
+            Run
+          </span>
           <RunStatusBadge status={run.status} />
+          <time className="run-entry__time t-subtle t-tabular" dateTime={run.created_at} title={run.created_at}>
+            {new Date(run.created_at).toLocaleString()}
+          </time>
         </header>
-        <div className="action-row">
-          <code className="run-id">{run.id}</code>
+        <div className="action-row run-entry__meta">
+          <code className="run-id ui-code-chip">{run.id}</code>
           <Badge>{formatExecutionSummary(run.runtime_id, execConfig)}</Badge>
           <Link
-            className="os-secondary-link"
+            className="os-secondary-link run-entry__console-link"
+            aria-label="Open live console"
             to={`/runs?task=${encodeURIComponent(run.task_id)}&run=${encodeURIComponent(run.id)}`}
           >
-            Open live console
+            <span>Open live console</span>
+            <Icon icon={ArrowUpRight} size={12} />
           </Link>
         </div>
-        <time className="t-subtle" dateTime={run.created_at} title={run.created_at}>
-          {new Date(run.created_at).toLocaleString()}
-        </time>
         {failed ? <p className="run-failure">{run.failure_reason}</p> : null}
         <WorkspaceRetention run={run} computers={computers} />
         {renderUsage?.(run)}
         {output.length > 0 ? (
           <details className="run-output">
-            <summary>{output.length} output lines</summary>
+            <summary className="t-tabular">{output.length} output lines</summary>
             <pre>{output.join("\n")}</pre>
           </details>
         ) : null}

@@ -117,7 +117,7 @@ function createWindow() {
     title: "Artoo",
     minWidth: 360,
     minHeight: 540,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#090a0c",
     autoHideMenuBar: true,
     icon: path.join(__dirname, "resources", "AppIcon.ico"),
     webPreferences: {

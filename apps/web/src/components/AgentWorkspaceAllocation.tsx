@@ -100,7 +100,7 @@ export function AgentWorkspaceAllocation({
         if (canSave) mutation.mutate(enabled ? { version: 1, strategy: "per-run", basePath } : null);
       }}
     >
-      <label>
+      <label className="worker-checkbox-label">
         <input
           type="checkbox"
           checked={enabled}

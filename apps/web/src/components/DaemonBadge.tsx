@@ -10,7 +10,13 @@ const PRESENCE_MAX_AGE_MS = 12_000;
 const subscribeOnline = (notify: () => void) => onlineManager.subscribe(notify);
 const isOnline = () => onlineManager.isOnline();
 
-export function DaemonBadge({ computerId, compact = false }: { computerId: string; compact?: boolean }): React.ReactNode {
+export function DaemonBadge({
+  computerId,
+  compact = false,
+}: {
+  computerId: string;
+  compact?: boolean;
+}): React.ReactNode {
   const api = useApi();
   const query = useQueryClient();
   const online = useSyncExternalStore(subscribeOnline, isOnline);
@@ -46,14 +52,62 @@ export function DaemonBadge({ computerId, compact = false }: { computerId: strin
   // A remounted badge cannot know which connectivity changes happened while
   // it was absent. Require a new successful snapshot before trusting its cache.
   const awaitingMountConfirmation = daemons.data !== undefined && snapshotVersion === mountSnapshotVersion;
-  const unconfirmed = unavailable || awaitingMountConfirmation || unavailableSnapshot.current === snapshotVersion || snapshotAge >= PRESENCE_MAX_AGE_MS;
-  const status = unconfirmed ? "unknown" : daemon?.status ?? (daemons.isLoading ? "checking" : "unknown");
-  const tones: Record<string, Tone> = { online: "success", reconnecting: "warning", stale: "warning", offline: "neutral", disabled: "neutral", unknown: "warning", checking: "neutral" };
-  if (compact) return <div className="daemon-presence daemon-presence--compact" aria-label="Execution daemon" title={unconfirmed ? "Server connection unavailable or presence data is stale; daemon status cannot be verified." : daemon ? `${daemon.connected ? "Connected" : "Disconnected"} · ${daemon.active_runs} active runs` : "Waiting for server presence data."}><Badge tone={tones[status]}>Daemon: {status}</Badge></div>;
-  return <div className="daemon-presence" aria-label="Execution daemon">
-    <Badge tone={tones[status]}>Daemon: {status}</Badge>
-    <span className="t-subtle">{unconfirmed ? "Server connection unavailable or presence data is stale; daemon status cannot be verified." : daemon ? `${daemon.connected ? "Connected" : "Disconnected"} · ${daemon.active_runs} active runs` : "Waiting for server presence data."}</span>
-    {unconfirmed && daemon && <span className="t-subtle">Last known: {daemon.active_runs} active runs</span>}
-    {daemon?.last_heartbeat_at && <span className="t-subtle">Last heartbeat: <time dateTime={daemon.last_heartbeat_at}>{new Date(daemon.last_heartbeat_at).toLocaleString()}</time>{!unconfirmed && daemon.heartbeat_age_ms !== null ? ` (${Math.floor((daemon.heartbeat_age_ms + snapshotAge) / 1000)}s ago)` : ""}</span>}
-  </div>;
+  const unconfirmed =
+    unavailable ||
+    awaitingMountConfirmation ||
+    unavailableSnapshot.current === snapshotVersion ||
+    snapshotAge >= PRESENCE_MAX_AGE_MS;
+  const status = unconfirmed ? "unknown" : (daemon?.status ?? (daemons.isLoading ? "checking" : "unknown"));
+  const tones: Record<string, Tone> = {
+    online: "success",
+    reconnecting: "warning",
+    stale: "warning",
+    offline: "neutral",
+    disabled: "neutral",
+    unknown: "warning",
+    checking: "neutral",
+  };
+  const pulse = status === "online" || status === "reconnecting";
+  if (compact)
+    return (
+      <div
+        className="daemon-presence daemon-presence--compact"
+        aria-label="Execution daemon"
+        title={
+          unconfirmed
+            ? "Server connection unavailable or presence data is stale; daemon status cannot be verified."
+            : daemon
+              ? `${daemon.connected ? "Connected" : "Disconnected"} · ${daemon.active_runs} active runs`
+              : "Waiting for server presence data."
+        }
+      >
+        <Badge tone={tones[status]} pulse={pulse}>
+          Daemon: {status}
+        </Badge>
+      </div>
+    );
+  return (
+    <div className="daemon-presence" aria-label="Execution daemon">
+      <Badge tone={tones[status]} pulse={pulse}>
+        Daemon: {status}
+      </Badge>
+      <span className="t-subtle">
+        {unconfirmed
+          ? "Server connection unavailable or presence data is stale; daemon status cannot be verified."
+          : daemon
+            ? `${daemon.connected ? "Connected" : "Disconnected"} · ${daemon.active_runs} active runs`
+            : "Waiting for server presence data."}
+      </span>
+      {unconfirmed && daemon && <span className="t-subtle">Last known: {daemon.active_runs} active runs</span>}
+      {daemon?.last_heartbeat_at && (
+        <span className="t-subtle">
+          Last heartbeat:{" "}
+          <time dateTime={daemon.last_heartbeat_at}>{new Date(daemon.last_heartbeat_at).toLocaleString()}</time>
+          {!unconfirmed && daemon.heartbeat_age_ms !== null
+            ? ` (${Math.floor((daemon.heartbeat_age_ms + snapshotAge) / 1000)}s ago)`
+            : ""}
+        </span>
+      )}
+    </div>
+  );
 }

@@ -1,16 +1,14 @@
+import type { Artifact, Task, TaskReview } from "@artoo/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, Download, Eye, EyeOff, FileText, History, RotateCcw, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, FileText, RotateCcw } from "lucide-react";
-
-import type { Artifact, Task, TaskReview } from "@artoo/domain";
-
-import { newIdempotencyKey } from "../api/idempotency.js";
 import { ApiClientError } from "../api/client.js";
+import { newIdempotencyKey } from "../api/idempotency.js";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
-import { ActionError } from "./ActionError.js";
 import { Badge, Button, Textarea } from "../ui/index.js";
+import { ActionError } from "./ActionError.js";
 import "../ui/work-insights.css";
 
 export interface ArtifactReviewProps {
@@ -75,33 +73,41 @@ export function ArtifactReview({ task, artifacts, reviews, versionCursor }: Arti
     mutation.mutate({ taskId: task.id, projectId: task.project_id, outcome, comment, versionCursor });
 
   return (
-    <section aria-label="Artifacts" className="artifact-review insights-artifact-review">
-      <div className="insights-section-heading">
-        <FileText size={16} aria-hidden="true" />
-        <h3>Artifacts</h3>
-        <Badge>{artifacts.length}</Badge>
+    <section aria-label="Artifacts" className="artifact-review insights-artifact-review u-stack">
+      <div className="os-evidence-lane-head">
+        <div className="insights-section-heading">
+          <FileText size={16} aria-hidden="true" />
+          <h3>Artifacts</h3>
+          <Badge>{artifacts.length}</Badge>
+        </div>
+        <span className="t-eyebrow">Author output</span>
       </div>
       <ActionError error={reviewError} />
       {reviewError instanceof ApiClientError && reviewError.details.reason === "stale_base_version" && (
-        <p role="status">This task changed. Review the refreshed details and submit your decision again.</p>
+        <p className="os-draft-notice" role="status">
+          This task changed. Review the refreshed details and submit your decision again.
+        </p>
       )}
       {artifacts.length === 0 ? (
-        <p className="no-artifacts">No artifacts yet.</p>
+        <p className="no-artifacts t-muted">No artifacts yet.</p>
       ) : (
-        <ul className="artifact-list">
+        <ul className="artifact-list os-artifact-list">
           {artifacts.map((artifact) => (
             <li
               key={artifact.id}
-              className="artifact"
+              className="artifact os-artifact-card"
               data-type={artifact.type}
               data-artifact-id={artifact.id}
               aria-label={`Artifact ${artifact.id}`}
             >
-              <header className="action-row">
+              <header className="os-artifact-card__head">
                 <strong className="artifact-filename">{artifactFilename(artifact)}</strong>
-                <Badge>{artifact.type}</Badge>
+                <div className="u-inline">
+                  <Badge tone="neutral">{artifact.type}</Badge>
+                  {artifact.checksum && <code className="ui-code-chip">{artifact.checksum.slice(0, 19)}…</code>}
+                </div>
               </header>
-              <dl className="artifact-metadata">
+              <dl className="artifact-metadata os-artifact-meta">
                 <div>
                   <dt>Originating run</dt>
                   <dd>
@@ -109,7 +115,7 @@ export function ArtifactReview({ task, artifacts, reviews, versionCursor }: Arti
                       <Link
                         to={`/runs?task=${encodeURIComponent(task.id)}&run=${encodeURIComponent(artifact.run_id)}&project=${encodeURIComponent(task.project_id)}`}
                       >
-                        <code>{artifact.run_id}</code>
+                        <code className="ui-code-chip">{artifact.run_id}</code>
                       </Link>
                     ) : (
                       "Originating run not recorded"
@@ -125,20 +131,27 @@ export function ArtifactReview({ task, artifacts, reviews, versionCursor }: Arti
                 <div>
                   <dt>Artifact ID</dt>
                   <dd>
-                    <code>{artifact.id}</code>
+                    <code className="ui-code-chip">{artifact.id}</code>
                   </dd>
                 </div>
               </dl>
-              <ArtifactDownload artifact={artifact} />
-              <ArtifactTextPreview key={artifact.id} artifact={artifact} />
+              <div className="os-artifact-card__actions">
+                <ArtifactDownload artifact={artifact} />
+                <ArtifactTextPreview key={artifact.id} artifact={artifact} />
+              </div>
             </li>
           ))}
         </ul>
       )}
       <ReviewHistory reviews={history} artifacts={artifacts} />
       {task.status === "review" ? (
-        <div className="insights-review-decision">
-          <h4>Review this work</h4>
+        <div className="insights-review-decision os-human-decision-card">
+          <div className="os-evidence-lane-head">
+            <h4>Review this work</h4>
+            <span className="t-eyebrow">
+              <UserCheck size={11} aria-hidden="true" /> Human acceptance
+            </span>
+          </div>
           <p className="insights-help">Accept to complete the task, or request changes for another attempt.</p>
           <Textarea
             label="Review comment"
@@ -197,6 +210,8 @@ function ArtifactTextPreview({ artifact }: { artifact: Artifact }): React.ReactN
     <div className="cowork-artifact-preview">
       <Button
         size="sm"
+        variant="ghost"
+        iconLeft={open ? EyeOff : Eye}
         loading={preview.isPending}
         onClick={() => (preview.data === undefined ? preview.mutate() : setOpen((value) => !value))}
       >
@@ -236,9 +251,13 @@ function ReviewHistory({
   const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
   return (
     <section aria-label="Review history" className="review-history u-stack u-stack-sm">
-      <div className="insights-section-heading">
-        <h3>Review history</h3>
-        {reviews && <Badge>{reviews.length}</Badge>}
+      <div className="os-evidence-lane-head">
+        <div className="insights-section-heading">
+          <History size={15} aria-hidden="true" />
+          <h3>Review history</h3>
+          {reviews && <Badge>{reviews.length}</Badge>}
+        </div>
+        <span className="t-eyebrow">Durable ledger</span>
       </div>
       {reviews === undefined ? (
         <p className="t-subtle">Review history is unavailable from this server.</p>
@@ -248,12 +267,14 @@ function ReviewHistory({
         reviews.map((review) => (
           <article
             key={review.event_id}
-            className="task-review u-stack u-stack-sm"
+            className="task-review os-review-entry u-stack u-stack-sm"
             data-review-id={review.event_id}
             data-outcome={review.outcome}
           >
-            <header className="u-stack u-stack-sm">
-              <strong>{review.outcome === "accepted" ? "Accepted" : "Changes requested"}</strong>
+            <header className="os-review-entry__head">
+              <Badge tone={review.outcome === "accepted" ? "success" : "warning"}>
+                {review.outcome === "accepted" ? "Accepted" : "Changes requested"}
+              </Badge>
               <span className="t-subtle" data-actor-id={review.actor.id}>
                 {review.actor_name || `${review.actor.type}:${review.actor.id}`} ·{" "}
                 <RecordedTime value={review.occurred_at} />
@@ -267,16 +288,17 @@ function ReviewHistory({
             ) : (
               <>
                 <p className="t-subtle">Task artifacts at this review</p>
-                <ul className="review-artifacts">
+                <ul className="review-artifacts os-review-artifacts">
                   {review.artifact_ids.map((id) => {
                     const artifact = byId.get(id);
                     return (
                       <li key={id} data-review-artifact-id={id}>
                         <strong>{artifact ? artifactFilename(artifact) : "Artifact details unavailable"}</strong>
-                        <code>{id}</code>
+                        <code className="ui-code-chip">{id}</code>
                         {artifact && (
                           <span>
-                            Originating run: {artifact.run_id ? <code>{artifact.run_id}</code> : "not recorded"}
+                            Originating run:{" "}
+                            {artifact.run_id ? <code className="ui-code-chip">{artifact.run_id}</code> : "not recorded"}
                           </span>
                         )}
                       </li>
@@ -308,12 +330,12 @@ function ArtifactDownload({ artifact }: { artifact: Artifact }): React.ReactNode
   });
   if (artifact.uri.startsWith("/api/v1/artifacts/"))
     return (
-      <>
-        <Button size="sm" loading={download.isPending} onClick={() => download.mutate()}>
+      <div className="os-artifact-download">
+        <Button size="sm" iconLeft={Download} loading={download.isPending} onClick={() => download.mutate()}>
           Download artifact
         </Button>
         <ActionError error={download.error} />
-      </>
+      </div>
     );
   if (/^https?:\/\//i.test(artifact.uri))
     return (
@@ -322,8 +344,9 @@ function ArtifactDownload({ artifact }: { artifact: Artifact }): React.ReactNode
       </a>
     );
   return (
-    <span className="artifact-uri">
-      <span>{artifact.uri}</span> — Unavailable remotely: this legacy artifact is stored on the execution computer.
+    <span className="artifact-uri t-muted">
+      <code className="ui-code-chip">{artifact.uri}</code> — Unavailable remotely: this legacy artifact is stored on the
+      execution computer.
     </span>
   );
 }

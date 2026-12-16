@@ -367,7 +367,7 @@ function DaemonForm({
       {nativeAvailable && (
         <fieldset disabled={busy || locked} className="worker-fieldset u-stack">
           <legend>Automatic task verification</legend>
-          <label>
+          <label className="worker-checkbox-label">
             <input
               type="checkbox"
               checked={nativeVerification}
@@ -398,7 +398,7 @@ function DaemonForm({
                 </div>
               )}
               <ActionError error={chooseProfiles.error} />
-              <label>
+              <label className="worker-checkbox-label">
                 <input
                   type="checkbox"
                   checked={nativePublication}

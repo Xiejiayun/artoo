@@ -354,29 +354,31 @@ export function AgentRegistration({
                   ))}
                 </datalist>
               )}
-              <Select
-                label="Thinking effort"
-                disabled={mutation.isPending}
-                value={thinkingEffort}
-                onChange={(event) => setThinkingEffort(event.target.value as ThinkingEffort | "")}
-              >
-                <option value="">CLI default</option>
-                {modelGuide.supportedEfforts.map((level) => (
-                  <option key={level} value={level}>
-                    {level}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                label="Workspace access"
-                disabled={mutation.isPending}
-                value={workspaceAccess}
-                onChange={(event) => setWorkspaceAccess(event.target.value as WorkspaceAccessMode | "")}
-              >
-                <option value="">Runtime default (Workspace RW)</option>
-                <option value="workspace_rw">Workspace RW (read & edit files)</option>
-                <option value="readonly">Read-only (planning & code review)</option>
-              </Select>
+              <div className="resource-form__grid">
+                <Select
+                  label="Thinking effort"
+                  disabled={mutation.isPending}
+                  value={thinkingEffort}
+                  onChange={(event) => setThinkingEffort(event.target.value as ThinkingEffort | "")}
+                >
+                  <option value="">CLI default</option>
+                  {modelGuide.supportedEfforts.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  label="Workspace access"
+                  disabled={mutation.isPending}
+                  value={workspaceAccess}
+                  onChange={(event) => setWorkspaceAccess(event.target.value as WorkspaceAccessMode | "")}
+                >
+                  <option value="">Runtime default (Workspace RW)</option>
+                  <option value="workspace_rw">Workspace RW (read & edit files)</option>
+                  <option value="readonly">Read-only (planning & code review)</option>
+                </Select>
+              </div>
             </div>
           )}
           {creatingAgent && !singleTurnSelected && (

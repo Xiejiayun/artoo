@@ -1,21 +1,21 @@
 import { useProject } from "../app/useProject.js";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronDown, Download, History, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Download, History } from "lucide-react";
 
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
 import { useSubscription } from "../app/RealtimeContext.js";
-import { Button, EmptyState, ErrorState, Input, Select, StatusBadge, useToast } from "../ui/index.js";
-import { AuditBundleView } from "./AuditBundleView.js";
-import { ActionError } from "./ActionError.js";
-import { taskUpdatedLabel } from "./taskPresentation.js";
-import { useTaskContext } from "../app/useTaskContext.js";
-import { useProjectControlView } from "../app/useProjectControlView.js";
 import { useGoalContext } from "../app/useGoalContext.js";
+import { useProjectControlView } from "../app/useProjectControlView.js";
+import { useTaskContext } from "../app/useTaskContext.js";
+import { Button, EmptyState, ErrorState, Icon, Input, Select, Skeleton, StatusBadge, useToast } from "../ui/index.js";
+import { ActionError } from "./ActionError.js";
+import { AuditBundleView } from "./AuditBundleView.js";
 import { ControlTaskFacts } from "./ControlTaskFacts.js";
 import { TaskExecutionConsole } from "./TaskExecutionConsole.js";
+import { taskUpdatedLabel } from "./taskPresentation.js";
 import "../ui/work-insights.css";
 
 /**
@@ -74,16 +74,20 @@ export function RunsAuditPage(): React.ReactNode {
 
   if (bootstrap.isLoading) {
     return (
-      <div className="runs-audit">
+      <div className="runs-audit insights-page">
         <p className="runs-audit-loading-label" role="status" aria-label="Loading runs and audit">
           Loading runs and audit
         </p>
+        <div className="u-stack" aria-hidden="true">
+          <Skeleton height={28} width="32%" />
+          <Skeleton height={180} />
+        </div>
       </div>
     );
   }
   if (bootstrap.isError || projectId === undefined) {
     return (
-      <div className="runs-audit">
+      <div className="runs-audit insights-page">
         <ErrorState title="Failed to load" action={<Button onClick={() => void bootstrap.refetch()}>Retry</Button>} />
       </div>
     );
@@ -119,13 +123,18 @@ export function RunsAuditPage(): React.ReactNode {
       <header className="insights-page__header">
         <div>
           <span className="insights-eyebrow">
-            <History size={15} aria-hidden="true" /> Execution history
+            <History size={14} aria-hidden="true" /> Execution history &amp; provenance
           </span>
           <h1 className="t-h1">Runs &amp; Audit</h1>
-          <p>Follow each task from assignment to results, decisions, and recorded evidence.</p>
+          <p>Follow each task from assignment to live terminal output, decisions, and signed evidence.</p>
         </div>
         {selectedTaskId && evidenceInScope && (
-          <Button iconLeft={Download} loading={download.isPending} onClick={() => download.mutate()}>
+          <Button
+            variant="secondary"
+            iconLeft={Download}
+            loading={download.isPending}
+            onClick={() => download.mutate()}
+          >
             Export task evidence
           </Button>
         )}
@@ -143,9 +152,9 @@ export function RunsAuditPage(): React.ReactNode {
       {goals.contextError && <Button onClick={goals.retryContext}>Retry linked goal</Button>}
       {(contextLoading || goals.contextLoading) && <p role="status">Opening linked execution context…</p>}
       {goals.requested && (
-        <div className="action-row">
+        <div className="action-row runs-goal-filter-bar">
           <p>Goal: {goals.goal?.title ?? "Resolving shared goal…"}</p>
-          <Button size="sm" onClick={() => goals.selectGoal(null)}>
+          <Button size="sm" variant="secondary" onClick={() => goals.selectGoal(null)}>
             Show all project goals
           </Button>
         </div>
@@ -173,7 +182,7 @@ export function RunsAuditPage(): React.ReactNode {
               <option value="closed">Closed</option>
             </Select>
           </div>
-          <p className="insights-help">
+          <p className="insights-help t-tabular">
             {matching.length} loaded {matching.length === 1 ? "task" : "tasks"}
             {goals.requested ? " in selected goal" : ""}
             {control.view ? ` · ${control.view.summary.total_tasks} in project` : ""}
@@ -209,14 +218,16 @@ export function RunsAuditPage(): React.ReactNode {
                   )}
                   <span className="insights-row-meta">
                     <StatusBadge status={task.status} />
-                    <time dateTime={task.updated_at}>{taskUpdatedLabel(task.updated_at)}</time>
+                    <time className="t-tabular" dateTime={task.updated_at}>
+                      {taskUpdatedLabel(task.updated_at)}
+                    </time>
                   </span>
                 </button>
               </li>
             ))}
           </ul>
           {control.hasNextPage && (
-            <Button loading={control.isFetchingNextPage} onClick={() => void control.fetchNextPage()}>
+            <Button size="sm" loading={control.isFetchingNextPage} onClick={() => void control.fetchNextPage()}>
               Load more tasks
             </Button>
           )}
@@ -231,9 +242,15 @@ export function RunsAuditPage(): React.ReactNode {
             />
           ) : null}
           {selectedTaskId !== null && bundle.isLoading ? (
-            <p className="runs-audit-loading-label" role="status" aria-label="Loading audit bundle">
-              Loading audit bundle
-            </p>
+            <div className="u-stack">
+              <p className="runs-audit-loading-label" role="status" aria-label="Loading audit bundle">
+                Loading audit bundle
+              </p>
+              <div className="u-stack" aria-hidden="true">
+                <Skeleton height={180} />
+                <Skeleton height={140} />
+              </div>
+            </div>
           ) : null}
           {selectedTaskId !== null && bundle.isError ? (
             <ErrorState
@@ -266,7 +283,11 @@ export function RunsAuditPage(): React.ReactNode {
               />
               <section aria-label="Audit bundle">
                 <details className="cowork-audit-detail" open>
-                  <summary>Full task audit & evidence</summary>
+                  <summary>
+                    <Icon icon={ShieldCheck} size={15} />
+                    <span>Full task audit &amp; evidence</span>
+                    <Icon icon={ChevronDown} size={15} className="cowork-audit-detail__chevron" />
+                  </summary>
                   <AuditBundleView bundle={bundle.data.bundle} bootstrap={bootstrap.data} />
                 </details>
               </section>

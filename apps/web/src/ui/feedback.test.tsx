@@ -5,7 +5,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PriorityBadge, StatusBadge, toneFor } from "./Badge.js";
+import { PriorityBadge, RunStatusBadge, StatusBadge, toneFor } from "./Badge.js";
 import { EmptyState, ErrorState, Modal, OfflineBanner, ToastProvider, useToast } from "./feedback.js";
 import { Button } from "./forms.js";
 
@@ -81,11 +81,16 @@ describe("ui feedback + badges (#68)", () => {
     expect(toneFor.taskStatus("brand_new_status")).toBe("neutral");
   });
 
-  it("StatusBadge humanizes and tones the value; PriorityBadge upcases", () => {
+  it("StatusBadge humanizes and tones the value; PriorityBadge upcases; RunStatusBadge keeps distinct class", () => {
     const { rerender } = render(<StatusBadge status="awaiting_approval" />);
-    expect(screen.getByText("awaiting approval").closest(".ui-badge")).toHaveClass("ui-badge--warning");
+    const taskBadge = screen.getByText("awaiting approval").closest(".ui-badge");
+    expect(taskBadge).toHaveClass("ui-badge--warning", "ui-badge--status");
     rerender(<PriorityBadge priority="p0" />);
     expect(screen.getByText("P0").closest(".ui-badge")).toHaveClass("ui-badge--danger");
+    rerender(<RunStatusBadge status="completed" />);
+    const runBadge = screen.getByText("completed").closest(".ui-badge");
+    expect(runBadge).toHaveClass("ui-badge--success", "ui-badge--run-status");
+    expect(runBadge).not.toHaveClass("ui-badge--status");
   });
 
   it("EmptyState (status) and ErrorState (alert) render their content", () => {

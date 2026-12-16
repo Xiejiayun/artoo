@@ -496,13 +496,16 @@ export function ComputersPage(): React.ReactNode {
               <article key={computer.id} aria-label={computer.display_name} className="resource-card machine-card">
                 <header className="resource-card__header">
                   <span className="resource-avatar resource-avatar--computer">
-                    <Monitor size={22} aria-hidden="true" />
+                    <Monitor size={20} aria-hidden="true" />
                   </span>
                   <div>
                     <h2>{computer.display_name}</h2>
-                    <p>
-                      {computer.hostname} · {computer.os} / {computer.arch}
-                    </p>
+                    <div className="machine-card__host-chips">
+                      <code className="ui-code-chip">{computer.hostname}</code>
+                      <span className="ui-code-chip">
+                        {computer.os} / {computer.arch}
+                      </span>
+                    </div>
                   </div>
                   <DaemonBadge computerId={computer.id} compact />
                 </header>
@@ -606,7 +609,7 @@ export function ComputersPage(): React.ReactNode {
                     <ResourceLifetime lifecycle={computer.lifecycle} />
                     <dl className="inv-meta">
                       <Row label="Computer ID">
-                        <code>{computer.id}</code>
+                        <code className="ui-code-chip">{computer.id}</code>
                       </Row>
                       <Row label="Capabilities">{list(computer.capabilities)}</Row>
                       {runtimes.map((runtime) => (
@@ -620,7 +623,7 @@ export function ComputersPage(): React.ReactNode {
                           key={instance.id}
                           label={`${bootstrap.data!.agents.find((agent) => agent.id === instance.agent_id)?.display_name ?? "Agent"} workspace`}
                         >
-                          <code>{instance.workspace_root || "Workspace not set"}</code>
+                          <code className="ui-code-chip">{instance.workspace_root || "Workspace not set"}</code>
                         </Row>
                       ))}
                     </dl>
@@ -796,21 +799,23 @@ export function AgentsPage(): React.ReactNode {
                 </div>
                 {agent.lifecycle?.state === "expired" && <Badge tone="warning">Expired</Badge>}
               </div>
-              {["owner", "admin"].includes(role) && (
+              <div className="agent-library__actions">
+                {["owner", "admin"].includes(role) && (
+                  <Link
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    to={`/computers?agent=${encodeURIComponent(agent.id)}`}
+                  >
+                    Create instance
+                  </Link>
+                )}
                 <Link
                   className="ui-btn ui-btn--secondary ui-btn--sm"
-                  to={`/computers?agent=${encodeURIComponent(agent.id)}`}
+                  to={`/agents/${encodeURIComponent(agent.id)}/history`}
                 >
-                  Create instance
+                  View history
                 </Link>
-              )}
-              <Link
-                className="ui-btn ui-btn--secondary ui-btn--sm"
-                to={`/agents/${encodeURIComponent(agent.id)}/history`}
-              >
-                View history
-              </Link>
-              <LogicalAgentEditor agentId={agent.id} role={role} />
+                <LogicalAgentEditor agentId={agent.id} role={role} />
+              </div>
               {!mvpMode && <SchedulingPolicyEditor kind="agent" id={agent.id} bootstrap={bootstrap.data!} />}
               {(agent.lifecycle || ["owner", "admin"].includes(role)) && (
                 <details className="resource-details agent-library__details">
@@ -919,7 +924,8 @@ export function AgentsPage(): React.ReactNode {
                     <div>
                       <h2>{agent?.display_name ?? instance.id}</h2>
                       <p>
-                        {instance.runtime} · {computer?.display_name ?? instance.computer_id}
+                        <span className="ui-code-chip">{instance.runtime}</span>
+                        <span>{computer?.display_name ?? instance.computer_id}</span>
                       </p>
                     </div>
                     <Badge tone={disabled(instance) ? "neutral" : "success"}>
@@ -928,7 +934,9 @@ export function AgentsPage(): React.ReactNode {
                   </header>
                   <div className="resource-work-state">
                     <span>Work state</span>
-                    <Badge tone={invTone(instance.status)}>{instance.status.replaceAll("_", " ")}</Badge>
+                    <Badge tone={invTone(instance.status)} pulse={["running", "starting"].includes(instance.status)}>
+                      {instance.status.replaceAll("_", " ")}
+                    </Badge>
                     <span>
                       {disabled(instance)
                         ? "New assignments paused"
@@ -966,10 +974,10 @@ export function AgentsPage(): React.ReactNode {
                     <summary>Workspace & configuration</summary>
                     <dl className="inv-meta">
                       <Row label="Instance">
-                        <code>{instance.id}</code>
+                        <code className="ui-code-chip">{instance.id}</code>
                       </Row>
                       <Row label="Workspace root">
-                        <code>{value(instance.workspace_root)}</code>
+                        <code className="ui-code-chip">{value(instance.workspace_root)}</code>
                       </Row>
                       <Row label="Model profile">
                         {model ? `${model.name} (${model.provider}/${model.model})` : "Not configured"}

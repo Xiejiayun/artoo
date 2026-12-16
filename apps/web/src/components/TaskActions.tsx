@@ -1,7 +1,3 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
-import { ArrowRight, Bot, Monitor, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
-
 import {
   isDispatchableWorkspaceCli,
   isSingleTurnTextRuntime,
@@ -10,6 +6,9 @@ import {
   type Task,
   type ThinkingEffort,
 } from "@artoo/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Bot, Monitor, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
+import { useId, useState } from "react";
 
 import { newIdempotencyKey } from "../api/idempotency.js";
 import type { DaemonPresence } from "../api/types.js";
@@ -240,13 +239,14 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
       />
       {task.status === "backlog" ? (
         <div className="work-next-step">
-          <div>
-            <span className="work-eyebrow">Next step</span>
+          <div className="work-next-step__body">
+            <span className="t-eyebrow work-eyebrow">Next step</span>
             <p>Ready to hand off?</p>
             <span>Check the brief and acceptance criteria, then choose an agent.</span>
           </div>
           <Button
             variant="primary"
+            size="sm"
             iconRight={ArrowRight}
             loading={ready.isPending}
             disabled={busy}
@@ -260,7 +260,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
         <>
           <div className="work-assignment">
             <div className="work-assignment__heading">
-              <Bot size={17} aria-hidden="true" />
+              <Bot size={15} aria-hidden="true" />
               <h3>Assign work</h3>
             </div>
             <Select
@@ -306,7 +306,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
             <div className="work-assignment__summary">
               {assignee ? (
                 <>
-                  <Monitor size={17} aria-hidden="true" />
+                  <Monitor size={15} aria-hidden="true" />
                   <div>
                     <strong>
                       {selectedAgent?.display_name ?? (assigneeUnavailable ? "Selected agent unavailable" : assignee)}
@@ -324,7 +324,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 </>
               ) : (
                 <>
-                  <Sparkles size={17} aria-hidden="true" />
+                  <Sparkles size={15} aria-hidden="true" />
                   <div>
                     <strong>Let ARTOO choose</strong>
                     <span>Match the task to an eligible agent and computer.</span>
@@ -374,9 +374,12 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 instance.
               </p>
             )}
-            <details className="resource-details">
-              <summary>Model & effort override (optional)</summary>
-              <div className="u-stack-sm">
+            <details className="work-disclosure resource-details">
+              <summary>
+                <SlidersHorizontal size={13} aria-hidden="true" />
+                <span>Model & effort override (optional)</span>
+              </summary>
+              <div className="work-disclosure__body u-stack-sm">
                 <Input
                   label="Override model"
                   list={selectedModelGuide.suggestedModels.length > 0 ? overrideModelListId : undefined}
@@ -474,7 +477,7 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
           </div>
           <details className="work-execution-review">
             <summary>
-              <ShieldCheck size={16} aria-hidden="true" />
+              <ShieldCheck size={14} aria-hidden="true" />
               <span>Require approval before execution</span>
             </summary>
             <form
@@ -505,7 +508,12 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
               </Select>
-              <Button type="submit" disabled={busy || !approvalSummary.trim()} loading={requestApproval.isPending}>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busy || !approvalSummary.trim()}
+                loading={requestApproval.isPending}
+              >
                 Request execution approval
               </Button>
             </form>
@@ -513,14 +521,15 @@ export function TaskActions({ task, approvals }: { task: Task; approvals: readon
         </>
       ) : null}
       {task.status === "blocked" ? (
-        <div className="work-next-step">
-          <div>
-            <span className="work-eyebrow">Needs attention</span>
+        <div className="work-next-step work-next-step--blocked">
+          <div className="work-next-step__body">
+            <span className="t-eyebrow work-eyebrow">Needs attention</span>
             <p>Work is blocked</p>
             <span>Review the run details, resolve the blocker, and try again.</span>
           </div>
           <Button
             variant="primary"
+            size="sm"
             iconLeft={RotateCcw}
             loading={retry.isPending}
             disabled={busy}

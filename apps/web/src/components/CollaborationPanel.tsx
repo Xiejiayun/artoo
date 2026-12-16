@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePollMs } from "../app/RealtimeContext.js";
+import { ArrowRightLeft, CheckCircle2, Plus, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { BlockerTypeSchema, type BlockerType } from "@artoo/domain";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
+import { usePollMs } from "../app/RealtimeContext.js";
 import { newIdempotencyKey } from "../api/idempotency.js";
-import { Badge, Button, Input, Select, Textarea } from "../ui/index.js";
+import { Badge, Button, Icon, Input, Select, Textarea } from "../ui/index.js";
 import { ActionError } from "./ActionError.js";
 
 export function CollaborationPanel({
@@ -124,11 +125,28 @@ export function CollaborationPanel({
   const update = useMutation({ mutationFn: (run: () => Promise<unknown>) => run(), onSuccess: refresh });
   return (
     <section className="collaboration-panel u-stack" aria-label="Team collaboration">
-      <h3>Team collaboration</h3>
+      <header className="collaboration-panel__header">
+        <div>
+          <span className="t-eyebrow">Structured coordination</span>
+          <h3>Team collaboration</h3>
+        </div>
+        {records.data && (
+          <div className="collaboration-panel__counts">
+            <Badge tone="neutral">{records.data.decisions.length} decisions</Badge>
+            <Badge tone="neutral">{records.data.handoffs.length} handoffs</Badge>
+            <Badge tone={records.data.blockers.some((b) => b.status !== "resolved") ? "warning" : "neutral"}>
+              {records.data.blockers.length} blockers
+            </Badge>
+          </div>
+        )}
+      </header>
       <ActionError error={records.error ?? create.error ?? update.error} />
       {records.isLoading && <p role="status">Loading collaboration…</p>}
-      <details className="product-card">
-        <summary>Add decision, handoff, or blocker</summary>
+      <details className="product-card collaboration-panel__composer">
+        <summary>
+          <Icon icon={Plus} size={14} />
+          <span>Add decision, handoff, or blocker</span>
+        </summary>
         <form
           className="u-stack"
           onSubmit={(event) => {
@@ -198,7 +216,7 @@ export function CollaborationPanel({
                   ))}
                 </Select>
                 {kind === "decision" && (task.data?.artifacts.length ?? 0) > 0 && (
-                  <fieldset>
+                  <fieldset className="collaboration-evidence-list">
                     <legend>Decision evidence</legend>
                     {task.data?.artifacts.map((artifact) => (
                       <label key={artifact.id}>
@@ -213,8 +231,10 @@ export function CollaborationPanel({
                             )
                           }
                         />
-                        {typeof artifact.metadata.filename === "string" ? artifact.metadata.filename : artifact.id} ·{" "}
-                        {artifact.run_id ?? "Originating run unknown"}
+                        <span>
+                          {typeof artifact.metadata.filename === "string" ? artifact.metadata.filename : artifact.id} ·{" "}
+                          <code>{artifact.run_id ?? "Originating run unknown"}</code>
+                        </span>
                       </label>
                     ))}
                   </fieldset>
@@ -227,122 +247,165 @@ export function CollaborationPanel({
                 task dependencies keep their separate authorization.
               </p>
             )}
-            <Button type="submit" variant="primary" loading={create.isPending} disabled={!summary.trim()}>
-              Save record
-            </Button>
+            <div className="action-row">
+              <Button type="submit" variant="primary" loading={create.isPending} disabled={!summary.trim()}>
+                Save record
+              </Button>
+            </div>
           </fieldset>
         </form>
       </details>
-      <h4>Decisions</h4>
-      {records.data?.decisions.length === 0 && <p>No decisions recorded.</p>}
-      {records.data?.decisions.map((decision) => (
-        <article key={decision.id} className="product-card">
-          <div className="action-row">
-            <strong>{decision.summary}</strong>
-            <Badge>{decision.status}</Badge>
-          </div>
-          <p>{decision.rationale}</p>
-          {decision.status === "proposed" && (
-            <div className="action-row">
-              <Button
-                size="sm"
-                disabled={update.isPending}
-                onClick={() =>
-                  update.mutate(() => api.updateDecision(decision.id, { status: "accepted" }, newIdempotencyKey()))
-                }
+
+      <div className="collaboration-section u-stack-sm">
+        <h4 className="collaboration-section__title">
+          <Icon icon={CheckCircle2} size={14} />
+          <span>Decisions</span>
+        </h4>
+        {records.data?.decisions.length === 0 && <p className="collaboration-empty">No decisions recorded.</p>}
+        {records.data?.decisions.map((decision) => (
+          <article key={decision.id} className="product-card collaboration-card">
+            <div className="action-row collaboration-card__head">
+              <strong>{decision.summary}</strong>
+              <Badge
+                tone={decision.status === "accepted" ? "success" : decision.status === "rejected" ? "danger" : "info"}
               >
-                Accept decision
-              </Button>
-              <Button
-                size="sm"
-                disabled={update.isPending}
-                onClick={() =>
-                  update.mutate(() => api.updateDecision(decision.id, { status: "rejected" }, newIdempotencyKey()))
-                }
-              >
-                Reject decision
-              </Button>
+                {decision.status}
+              </Badge>
             </div>
-          )}
-        </article>
-      ))}
-      <h4>Handoffs</h4>
-      {records.data?.handoffs.length === 0 && <p>No handoffs recorded.</p>}
-      {records.data?.handoffs.map((handoff) => (
-        <article key={handoff.id} className="product-card">
-          <div className="action-row">
-            <strong>{handoff.expected_action}</strong>
-            <Badge>{handoff.status}</Badge>
-          </div>
-          <p>
-            {actorName(handoff.sender_type, handoff.sender_id)} →{" "}
-            {actorName(handoff.recipient_type, handoff.recipient_id)}
-          </p>
-          {handoff.blocking_condition && <p>Waiting on: {handoff.blocking_condition}</p>}
-          {handoff.latest_status && <p>{handoff.latest_status}</p>}
-          {handoff.next_action && <p>Next: {handoff.next_action}</p>}
-          {handoff.task_id && (
-            <Link
-              to={`/runs?task=${encodeURIComponent(handoff.task_id)}${handoff.run_id ? `&run=${encodeURIComponent(handoff.run_id)}` : ""}`}
-            >
-              Open linked task & execution evidence ↗
-            </Link>
-          )}
-          {["open", "accepted"].includes(handoff.status) && (
-            <div className="action-row">
-              <Button
-                size="sm"
-                disabled={update.isPending}
-                onClick={() =>
-                  update.mutate(() =>
-                    api.updateHandoff(
-                      handoff.id,
-                      { status: handoff.status === "open" ? "accepted" : "completed" },
-                      newIdempotencyKey(),
-                    ),
-                  )
+            {decision.rationale && <p>{decision.rationale}</p>}
+            {decision.status === "proposed" && (
+              <div className="action-row">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(() => api.updateDecision(decision.id, { status: "accepted" }, newIdempotencyKey()))
+                  }
+                >
+                  Accept decision
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(() => api.updateDecision(decision.id, { status: "rejected" }, newIdempotencyKey()))
+                  }
+                >
+                  Reject decision
+                </Button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      <div className="collaboration-section u-stack-sm">
+        <h4 className="collaboration-section__title">
+          <Icon icon={ArrowRightLeft} size={14} />
+          <span>Handoffs</span>
+        </h4>
+        {records.data?.handoffs.length === 0 && <p className="collaboration-empty">No handoffs recorded.</p>}
+        {records.data?.handoffs.map((handoff) => (
+          <article key={handoff.id} className="product-card collaboration-card">
+            <div className="action-row collaboration-card__head">
+              <strong>{handoff.expected_action}</strong>
+              <Badge
+                tone={
+                  handoff.status === "completed"
+                    ? "success"
+                    : handoff.status === "cancelled"
+                      ? "neutral"
+                      : handoff.status === "accepted"
+                        ? "info"
+                        : "warning"
                 }
               >
-                {handoff.status === "open" ? "Accept handoff" : "Complete handoff"}
-              </Button>
-              <Button
-                size="sm"
-                disabled={update.isPending}
-                onClick={() =>
-                  update.mutate(() => api.updateHandoff(handoff.id, { status: "cancelled" }, newIdempotencyKey()))
-                }
-              >
-                Cancel handoff
-              </Button>
+                {handoff.status}
+              </Badge>
             </div>
-          )}
-        </article>
-      ))}
-      <h4>Blockers</h4>
-      {records.data?.blockers.length === 0 && <p>No blockers recorded.</p>}
-      {records.data?.blockers.map((blocker) => (
-        <article key={blocker.id} className="product-card">
-          <div className="action-row">
-            <strong>{blocker.summary}</strong>
-            <Badge tone={blocker.status === "resolved" ? "success" : "warning"}>{blocker.status}</Badge>
-          </div>
-          <p>
-            {blocker.type} · {blocker.owner_id}
-          </p>
-          <p>{blocker.next_action}</p>
-          {["open", "mitigated"].includes(blocker.status) && (
-            <Button
-              size="sm"
-              disabled={update.isPending}
-              onClick={() =>
-                update.mutate(() => api.updateBlocker(blocker.id, { status: "resolved" }, newIdempotencyKey()))
-              }
-            >
-              Resolve blocker
-            </Button>
-          )}
-        </article>
-      ))}
+            <p className="collaboration-card__route">
+              <span className="ui-code-chip">{actorName(handoff.sender_type, handoff.sender_id)}</span>
+              <span aria-hidden="true">→</span>
+              <span className="ui-code-chip">{actorName(handoff.recipient_type, handoff.recipient_id)}</span>
+            </p>
+            {handoff.blocking_condition && <p className="t-muted">Waiting on: {handoff.blocking_condition}</p>}
+            {handoff.latest_status && <p>{handoff.latest_status}</p>}
+            {handoff.next_action && <p>Next: {handoff.next_action}</p>}
+            {handoff.task_id && (
+              <Link
+                className="collaboration-card__link"
+                to={`/runs?task=${encodeURIComponent(handoff.task_id)}${handoff.run_id ? `&run=${encodeURIComponent(handoff.run_id)}` : ""}`}
+              >
+                Open linked task &amp; execution evidence ↗
+              </Link>
+            )}
+            {["open", "accepted"].includes(handoff.status) && (
+              <div className="action-row">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(() =>
+                      api.updateHandoff(
+                        handoff.id,
+                        { status: handoff.status === "open" ? "accepted" : "completed" },
+                        newIdempotencyKey(),
+                      ),
+                    )
+                  }
+                >
+                  {handoff.status === "open" ? "Accept handoff" : "Complete handoff"}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(() => api.updateHandoff(handoff.id, { status: "cancelled" }, newIdempotencyKey()))
+                  }
+                >
+                  Cancel handoff
+                </Button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      <div className="collaboration-section u-stack-sm">
+        <h4 className="collaboration-section__title">
+          <Icon icon={ShieldAlert} size={14} />
+          <span>Blockers</span>
+        </h4>
+        {records.data?.blockers.length === 0 && <p className="collaboration-empty">No blockers recorded.</p>}
+        {records.data?.blockers.map((blocker) => (
+          <article key={blocker.id} className="product-card collaboration-card" data-status={blocker.status}>
+            <div className="action-row collaboration-card__head">
+              <strong>{blocker.summary}</strong>
+              <Badge tone={blocker.status === "resolved" ? "success" : "warning"}>{blocker.status}</Badge>
+            </div>
+            <p className="t-muted t-small">
+              <span className="ui-code-chip">{blocker.type}</span> · {blocker.owner_id}
+            </p>
+            {blocker.next_action && <p>{blocker.next_action}</p>}
+            {["open", "mitigated"].includes(blocker.status) && (
+              <div className="action-row">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(() => api.updateBlocker(blocker.id, { status: "resolved" }, newIdempotencyKey()))
+                  }
+                >
+                  Resolve blocker
+                </Button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
     </section>
   );
 }

@@ -131,7 +131,7 @@ export function ProjectSquadEditor({
   );
   return (
     <section className="cowork-squad-settings u-stack-sm" aria-label="Project logical Squad">
-      <div className="action-row">
+      <div className="cowork-squad-settings__head">
         <h3>Project Squad</h3>
         <Badge>
           {squad.squad?.source === "configured"
@@ -168,15 +168,15 @@ export function ProjectSquadEditor({
         </div>
       )}
       {canManage && (idleInstances.length > 0 || otherInstances.length > 0 || projectInstances.length > 0) && (
-        <div className="u-stack-sm" aria-label="Dedicated instance isolation">
+        <div className="cowork-squad-isolation" aria-label="Dedicated instance isolation">
           {projectInstances.map((instance) => (
-            <div key={instance.id} className="action-row">
+            <div key={instance.id} className="cowork-squad-isolation__row">
               <span>
-                <strong>{instance.runtime}</strong> · <code>{instance.id}</code>
+                <strong>{instance.runtime}</strong> · <code className="ui-code-chip">{instance.id}</code>
                 {instance.memory_scope ? (
                   <>
                     {" "}
-                    · scope <code>{instance.memory_scope}</code>
+                    · scope <code className="ui-code-chip">{instance.memory_scope}</code>
                   </>
                 ) : null}
               </span>
@@ -191,9 +191,9 @@ export function ProjectSquadEditor({
             </div>
           ))}
           {idleInstances.map((instance) => (
-            <div key={instance.id} className="action-row">
+            <div key={instance.id} className="cowork-squad-isolation__row">
               <span>
-                Idle {instance.runtime} (<code>{instance.id}</code>)
+                Idle <strong>{instance.runtime}</strong> (<code className="ui-code-chip">{instance.id}</code>)
               </span>
               <Button size="sm" disabled={claim.isPending} onClick={() => claim.mutate(instance.id)}>
                 Claim for project
@@ -201,9 +201,9 @@ export function ProjectSquadEditor({
             </div>
           ))}
           {otherInstances.slice(0, 3).map((instance) => (
-            <div key={instance.id} className="action-row">
+            <div key={instance.id} className="cowork-squad-isolation__row">
               <span>
-                Bound to another project ({instance.runtime} · <code>{instance.id}</code>)
+                Bound to another project ({instance.runtime} · <code className="ui-code-chip">{instance.id}</code>)
               </span>
               <Button size="sm" variant="ghost" disabled={clone.isPending} onClick={() => clone.mutate(instance.id)}>
                 Clone isolated instance

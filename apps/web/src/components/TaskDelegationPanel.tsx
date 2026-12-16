@@ -1,5 +1,6 @@
 import type { Task, TaskDelegationTreeV1 } from "@artoo/domain";
 import { useQuery } from "@tanstack/react-query";
+import { GitFork, Plus, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useApi } from "../app/ApiContext.js";
@@ -65,7 +66,7 @@ export function TaskDelegationPanel({
             {node.title}
           </Button>
           <StatusBadge status={node.status} />
-          <span className="work-help">Depth {node.depth}</span>
+          <span className="work-help t-tabular">Depth {node.depth}</span>
         </div>
         {children.length > 0 ? <ul>{children.map(renderNode)}</ul> : null}
       </li>
@@ -74,21 +75,26 @@ export function TaskDelegationPanel({
 
   return (
     <section className="task-detail__section u-stack-sm work-delegation" aria-label="Task delegation">
-      <h3 className="task-detail__section-title">Task delegation</h3>
-      <Button size="sm" aria-expanded={expanded} onClick={() => onExpandedChange(!expanded)}>
-        {expanded ? "Hide delegation tree" : "Show delegation tree"}
-      </Button>
+      <div className="work-delegation__header">
+        <h3 className="task-detail__section-title">
+          <GitFork size={14} aria-hidden="true" />
+          Task delegation
+        </h3>
+        <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => onExpandedChange(!expanded)}>
+          {expanded ? "Hide delegation tree" : "Show delegation tree"}
+        </Button>
+      </div>
       {expanded ? (
-        <>
+        <div className="work-delegation__content u-stack-sm">
           <ActionError error={tree.error} />
           {tree.isLoading ? <p role="status">Loading delegation tree…</p> : null}
           {data && !unavailable ? (
             <>
-              <p>
+              <p className="work-delegation__stats t-tabular">
                 {data.nodes.length} / {data.limits.max_tasks} tasks · Selected depth {selected.depth} /{" "}
                 {data.limits.max_depth}
               </p>
-              <ul aria-label="Delegation tree">
+              <ul className="work-delegation__tree" aria-label="Delegation tree">
                 {data.nodes.filter((node) => node.parent_task_id === null).map(renderNode)}
               </ul>
             </>
@@ -96,13 +102,20 @@ export function TaskDelegationPanel({
           <div className="action-row">
             <Button
               size="sm"
+              iconLeft={Plus}
               disabled={!!reason || tree.isFetching || tree.isError}
               aria-describedby={helpId}
               onClick={() => setCreatingParent({ id: task.id, title: task.title })}
             >
               Delegate task
             </Button>
-            <Button size="sm" loading={tree.isFetching} onClick={() => void tree.refetch()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={RefreshCw}
+              loading={tree.isFetching}
+              onClick={() => void tree.refetch()}
+            >
               Refresh delegation tree
             </Button>
           </div>
@@ -113,7 +126,7 @@ export function TaskDelegationPanel({
             Select a task to review its details or stop its active run. Stopping a run affects only that task; other
             tasks continue. Parent acceptance and product release require their existing reviews.
           </p>
-        </>
+        </div>
       ) : null}
       {creatingParent ? (
         <CreateTaskModal

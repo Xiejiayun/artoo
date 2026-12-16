@@ -67,7 +67,7 @@ function GovernanceForm({
 
   return (
     <form
-      className="u-stack-sm"
+      className="governance-panel"
       aria-label="Project authorization and decision-maker"
       onSubmit={(e) => {
         e.preventDefault();
@@ -80,77 +80,59 @@ function GovernanceForm({
         </Badge>
         <Badge>{auth.mode === "delegated_team" ? "Delegated Team (全权托管)" : "Key Checkpoints (关键节点确认)"}</Badge>
       </div>
-      <Select
-        label="Authorization mode"
-        value={mode}
-        disabled={!canManage || save.isPending}
-        onChange={(e) => setMode(e.target.value as ProjectAuthorizationMode)}
-      >
-        <option value="key_checkpoints">Key checkpoints (confirm scope &amp; release)</option>
-        <option value="delegated_team">Delegated team (appoint project decision-maker)</option>
-      </Select>
-      {mode === "delegated_team" && (
+
+      <div className="governance-grid">
         <Select
-          label="Project decision-maker (logical Agent)"
-          value={decisionMakerId}
+          label="Authorization mode"
+          value={mode}
           disabled={!canManage || save.isPending}
-          onChange={(e) => setDecisionMakerId(e.target.value)}
+          onChange={(e) => setMode(e.target.value as ProjectAuthorizationMode)}
         >
-          <option value="">Select logical Agent…</option>
-          {bootstrap.agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.display_name} ({agent.kind})
-            </option>
-          ))}
+          <option value="key_checkpoints">Key checkpoints (confirm scope &amp; release)</option>
+          <option value="delegated_team">Delegated team (appoint project decision-maker)</option>
         </Select>
-      )}
-      <Select
-        label="Deployment trigger"
-        value={deployTrigger}
-        disabled={!canManage || save.isPending}
-        onChange={(e) => setDeployTrigger(e.target.value as DeployTriggerMode)}
-      >
-        <option value="unconfigured">Unconfigured (PR only, no auto-merge/deploy)</option>
-        <option value="deploy_on_merge">Deploy on merge to main (gate before merge)</option>
-        <option value="post_merge_manual">Separate deploy after merge (gate before deploy)</option>
-      </Select>
-      <Select
-        label="Rollback policy"
-        value={rollbackPolicy}
-        disabled={!canManage || save.isPending}
-        onChange={(e) => setRollbackPolicy(e.target.value as RollbackPolicy)}
-      >
-        <option value="manual_only">Manual rollback only</option>
-        <option value="auto_last_healthy">Auto-rollback to last healthy version on probe failure</option>
-      </Select>
-      <Input
-        label="Target deployment environment URL / name"
-        value={targetEnv}
-        disabled={!canManage || save.isPending}
-        onChange={(e) => setTargetEnv(e.target.value)}
-        placeholder="https://changelog.example.com"
-      />
-      <div className="action-row">
-        <label>
-          <input
-            type="checkbox"
-            checked={allowAutoMerge}
+        {mode === "delegated_team" && (
+          <Select
+            label="Project decision-maker (logical Agent)"
+            value={decisionMakerId}
             disabled={!canManage || save.isPending}
-            onChange={(e) => setAllowAutoMerge(e.target.checked)}
-          />{" "}
-          Allow auto-merge within scope
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={allowAutoDeploy}
-            disabled={!canManage || save.isPending}
-            onChange={(e) => setAllowAutoDeploy(e.target.checked)}
-          />{" "}
-          Allow auto-deploy within scope
-        </label>
-      </div>
-      <div className="action-row">
+            onChange={(e) => setDecisionMakerId(e.target.value)}
+          >
+            <option value="">Select logical Agent…</option>
+            {bootstrap.agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.display_name} ({agent.kind})
+              </option>
+            ))}
+          </Select>
+        )}
+        <Select
+          label="Deployment trigger"
+          value={deployTrigger}
+          disabled={!canManage || save.isPending}
+          onChange={(e) => setDeployTrigger(e.target.value as DeployTriggerMode)}
+        >
+          <option value="unconfigured">Unconfigured (PR only, no auto-merge/deploy)</option>
+          <option value="deploy_on_merge">Deploy on merge to main (gate before merge)</option>
+          <option value="post_merge_manual">Separate deploy after merge (gate before deploy)</option>
+        </Select>
+        <Select
+          label="Rollback policy"
+          value={rollbackPolicy}
+          disabled={!canManage || save.isPending}
+          onChange={(e) => setRollbackPolicy(e.target.value as RollbackPolicy)}
+        >
+          <option value="manual_only">Manual rollback only</option>
+          <option value="auto_last_healthy">Auto-rollback to last healthy version on probe failure</option>
+        </Select>
+        <Input
+          className="governance-grid__wide"
+          label="Target deployment environment URL / name"
+          value={targetEnv}
+          disabled={!canManage || save.isPending}
+          onChange={(e) => setTargetEnv(e.target.value)}
+          placeholder="https://changelog.example.com"
+        />
         <Input
           label="Max concurrent runs"
           type="number"
@@ -170,6 +152,38 @@ function GovernanceForm({
           onChange={(e) => setMaxAutoRepairs(Math.max(0, Math.min(10, Number(e.target.value) || 0)))}
         />
       </div>
+
+      <div className="governance-toggles">
+        <label className="governance-toggle-row">
+          <span className="governance-toggle-row__text">
+            <span className="governance-toggle-row__title">Allow auto-merge within scope</span>
+            <span className="governance-toggle-row__desc">
+              Permit merge after required CI and node-verified checks pass.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={allowAutoMerge}
+            disabled={!canManage || save.isPending}
+            onChange={(e) => setAllowAutoMerge(e.target.checked)}
+          />
+        </label>
+        <label className="governance-toggle-row">
+          <span className="governance-toggle-row__text">
+            <span className="governance-toggle-row__title">Allow auto-deploy within scope</span>
+            <span className="governance-toggle-row__desc">
+              Trigger validated release executor for immutable target commits.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={allowAutoDeploy}
+            disabled={!canManage || save.isPending}
+            onChange={(e) => setAllowAutoDeploy(e.target.checked)}
+          />
+        </label>
+      </div>
+
       <ActionError error={save.error ?? revoke.error} />
       {canManage && (
         <div className="action-row">
@@ -204,8 +218,10 @@ export function ProjectGovernanceEditor({
     queryFn: () => api.listProjectDecisions(projectId),
   });
   return (
-    <section className="u-stack-sm" aria-label="Project governance and decision-maker">
-      <h3>Authorization &amp; Project Decision-Maker</h3>
+    <section className="governance-panel" aria-label="Project governance and decision-maker">
+      <div className="governance-header">
+        <h3>Authorization &amp; Project Decision-Maker</h3>
+      </div>
       <ActionError error={authQuery.error ?? decisionsQuery.error} />
       {authQuery.data && (
         <GovernanceForm
@@ -216,15 +232,24 @@ export function ProjectGovernanceEditor({
         />
       )}
       {decisionsQuery.data && decisionsQuery.data.decisions.length > 0 && (
-        <div className="u-stack-sm" aria-label="Recent immutable project decisions">
+        <div className="governance-decisions" aria-label="Recent immutable project decisions">
           <h4>Recent Decisions</h4>
           <ul>
             {decisionsQuery.data.decisions.slice(0, 5).map((d) => (
               <li key={d.id}>
-                <strong>{d.subject_kind}</strong> ({d.subject_id} rev {d.subject_revision}) → <Badge>{d.outcome}</Badge>{" "}
-                · decided by{" "}
-                <code>{d.decider_kind === "user" ? d.decider_user_id : `agent:${d.decider_agent_id}`}</code> (auth v
-                {d.authorization_version} by <code>{d.authorized_by_user_id}</code>)
+                <strong>{d.subject_kind}</strong>{" "}
+                <span className="ui-code-chip">
+                  {d.subject_id} · rev {d.subject_revision}
+                </span>
+                <span>→</span>
+                <Badge>{d.outcome}</Badge>
+                <span>decided by</span>
+                <code className="ui-code-chip">
+                  {d.decider_kind === "user" ? d.decider_user_id : `agent:${d.decider_agent_id}`}
+                </code>
+                <span className="t-subtle">
+                  (auth v{d.authorization_version} by <code>{d.authorized_by_user_id}</code>)
+                </span>
               </li>
             ))}
           </ul>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Inbox as InboxIcon, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Inbox as InboxIcon, OctagonAlert, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApi } from "../app/ApiContext.js";
 import { queryKeys } from "../app/queryKeys.js";
@@ -39,7 +39,7 @@ export function InboxPage(): React.ReactNode {
       <header className="os-page-heading">
         <div>
           <span className="os-eyebrow">
-            <InboxIcon size={14} aria-hidden="true" />
+            <InboxIcon size={13} aria-hidden="true" />
             Inbox · Single Source of Truth
           </span>
           <h1>Needs your attention</h1>
@@ -49,20 +49,30 @@ export function InboxPage(): React.ReactNode {
 
       <ActionError error={inbox.error ?? accept.error} />
 
+      {inbox.isLoading && (
+        <p className="t-small t-muted" role="status">
+          Loading attention queue…
+        </p>
+      )}
+
       {data && (
         <div className="linear-summary-strip" role="region" aria-label="Inbox summary counts">
-          <span>
-            <strong>{data.counts.decision_needed}</strong> decisions needed
-          </span>
-          <span>
-            <strong>{data.counts.verification_failed}</strong> verification failed
-          </span>
-          <span>
-            <strong>{data.counts.ready_for_acceptance}</strong> ready to accept
-          </span>
-          <span>
-            <strong>{data.counts.blocker_open}</strong> open blockers
-          </span>
+          <div className="linear-summary-cell" data-active={data.counts.decision_needed > 0} data-tone="warning">
+            <span className="linear-summary-cell__label">Decisions needed</span>
+            <strong className="t-tabular">{data.counts.decision_needed}</strong>
+          </div>
+          <div className="linear-summary-cell" data-active={data.counts.verification_failed > 0} data-tone="danger">
+            <span className="linear-summary-cell__label">Verification failed</span>
+            <strong className="t-tabular">{data.counts.verification_failed}</strong>
+          </div>
+          <div className="linear-summary-cell" data-active={data.counts.ready_for_acceptance > 0} data-tone="success">
+            <span className="linear-summary-cell__label">Ready to accept</span>
+            <strong className="t-tabular">{data.counts.ready_for_acceptance}</strong>
+          </div>
+          <div className="linear-summary-cell" data-active={data.counts.blocker_open > 0} data-tone="danger">
+            <span className="linear-summary-cell__label">Open blockers</span>
+            <strong className="t-tabular">{data.counts.blocker_open}</strong>
+          </div>
         </div>
       )}
 
@@ -80,62 +90,79 @@ export function InboxPage(): React.ReactNode {
       )}
 
       {data && data.items.length > 0 && (
-        <ul className="linear-list" aria-label="Attention queue">
-          {data.items.map((item) => (
-            <li key={item.id} className="linear-list__row" data-kind={item.kind}>
-              <div className="linear-list__main">
-                <div className="linear-list__title-row">
-                  {item.kind === "verification_failed" ? (
-                    <ShieldAlert size={15} aria-hidden="true" />
-                  ) : item.kind === "decision_needed" ? (
-                    <AlertTriangle size={15} aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 size={15} aria-hidden="true" />
-                  )}
-                  <strong className="linear-list__title">{item.title}</strong>
-                  <Badge
-                    tone={
-                      item.kind === "verification_failed"
-                        ? "danger"
-                        : item.kind === "decision_needed" || item.kind === "blocker_open"
-                          ? "warning"
-                          : "success"
-                    }
-                  >
-                    {item.kind === "verification_failed"
-                      ? `FAILED ${item.verification ? `${item.verification.passed}/${item.verification.total}` : ""}`
-                      : item.kind === "ready_for_acceptance"
-                        ? `PASSED ${item.verification ? `${item.verification.passed}/${item.verification.total}` : ""}`
-                        : item.kind === "decision_needed"
-                          ? "DECISION NEEDED"
-                          : "BLOCKED"}
-                  </Badge>
+        <div className="ui-panel linear-list-panel">
+          <ul className="linear-list" aria-label="Attention queue">
+            {data.items.map((item) => (
+              <li key={item.id} className="linear-list__row" data-kind={item.kind}>
+                <div className="linear-list__main">
+                  <div className="linear-list__title-row">
+                    <span className="linear-list__kind-icon" data-kind={item.kind} aria-hidden="true">
+                      {item.kind === "verification_failed" ? (
+                        <ShieldAlert size={14} />
+                      ) : item.kind === "decision_needed" ? (
+                        <AlertTriangle size={14} />
+                      ) : item.kind === "blocker_open" ? (
+                        <OctagonAlert size={14} />
+                      ) : (
+                        <CheckCircle2 size={14} />
+                      )}
+                    </span>
+                    <strong className="linear-list__title">{item.title}</strong>
+                    <Badge
+                      tone={
+                        item.kind === "verification_failed" || item.kind === "blocker_open"
+                          ? "danger"
+                          : item.kind === "decision_needed"
+                            ? "warning"
+                            : "success"
+                      }
+                    >
+                      {item.kind === "verification_failed"
+                        ? `FAILED ${item.verification ? `${item.verification.passed}/${item.verification.total}` : ""}`.trim()
+                        : item.kind === "ready_for_acceptance"
+                          ? `PASSED ${item.verification ? `${item.verification.passed}/${item.verification.total}` : ""}`.trim()
+                          : item.kind === "decision_needed"
+                            ? "DECISION NEEDED"
+                            : "BLOCKED"}
+                    </Badge>
+                  </div>
+                  <div className="linear-list__meta">
+                    <span className="ui-code-chip">{item.project_name}</span>
+                    {item.affected_code && <code className="ui-code-chip">{item.affected_code}</code>}
+                    <span className="linear-list__reason">{item.reason}</span>
+                  </div>
                 </div>
-                <p className="linear-list__meta">
-                  {item.project_name}
-                  {item.affected_code ? ` · ${item.affected_code}` : ""} · {item.reason}
-                </p>
-              </div>
-              <div className="action-row">
-                {item.kind === "decision_needed" && (
-                  <Link className="os-secondary-link" to="/ideas">
-                    Decide in Ideas
-                  </Link>
-                )}
-                {item.kind === "ready_for_acceptance" && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={accept.isPending && accept.variables === item.entity_id}
-                    onClick={() => accept.mutate(item.entity_id)}
-                  >
-                    Accept deliverable
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+                <div className="action-row linear-list__actions">
+                  {item.kind === "decision_needed" && (
+                    <Link className="os-secondary-link" to="/ideas">
+                      Decide in Ideas
+                    </Link>
+                  )}
+                  {item.kind === "verification_failed" && (
+                    <Link className="os-secondary-link" to="/review">
+                      Inspect failure
+                    </Link>
+                  )}
+                  {item.kind === "blocker_open" && (
+                    <Link className="os-secondary-link" to="/board">
+                      Open board
+                    </Link>
+                  )}
+                  {item.kind === "ready_for_acceptance" && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={accept.isPending && accept.variables === item.entity_id}
+                      onClick={() => accept.mutate(item.entity_id)}
+                    >
+                      Accept deliverable
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );
